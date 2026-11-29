@@ -33,20 +33,22 @@
   }
   * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
   [hidden] { display: none !important; }
-  html, body { margin: 0; height: 100%; }
-  body { padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); overscroll-behavior: none; background: #04020c;
+  /* --full et --gap viennent du script « plein écran » (dans l’en-tête) : sur iPhone, la hauteur annoncée à la page est parfois plus courte que l’écran. */
+  html { margin: 0; height: var(--full, 100%); }
+  body { margin: 0; height: 100%; padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); overscroll-behavior: none; background: #04020c;
     font-family: var(--ui); color: var(--fg); transition: color .5s linear; }
   button, input, select { font-family: inherit; color: inherit; }
   button { cursor: pointer; }
   :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
 
   /* Le ciel : la même recette que l’écran de l’aube, sur un calque fixe derrière tout le reste. */
-  #sky { position: fixed; inset: 0; z-index: -1; pointer-events: none;
+  #sky { position: fixed; top: 0; left: 0; right: 0; height: var(--full, 100%); z-index: -1; pointer-events: none;
     background:
       radial-gradient(circle at 50% var(--sy,112%), var(--sunc,#ff3a1a) 0, var(--sunc,#ff3a1a) var(--sr,9vmin), var(--halo,transparent) calc(var(--sr,9vmin) + 1.2vmin), transparent calc(var(--sr,9vmin) * 4.4)),
       radial-gradient(150% 75% at 50% 100%, var(--hz,transparent) 0, transparent 72%),
       linear-gradient(180deg, var(--sky1,#04020c), var(--sky2,#100616)); }
   body[data-view="ring"] #sky, body[data-view="night"] #sky { display: none; }
+  #fx { position: fixed; top: 0; bottom: 0; left: 0; width: 0; visibility: hidden; pointer-events: none; }   /* témoin : hauteur réelle de la zone « fixe » */
 
   .view { display: none; min-height: 100%; padding: 14px var(--m) 22px; max-width: 520px; margin: 0 auto; flex-direction: column; }
   .view.on { display: flex; animation: enter .38s ease both; }
@@ -104,7 +106,7 @@
   .cta { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; min-height: 58px; padding: 0 22px; border: 0; border-radius: 18px;
     background: var(--fg); color: var(--on-fg); font-size: 17px; font-weight: 600; letter-spacing: -.01em; text-decoration: none; transition: transform .12s ease, opacity .12s ease; }
   .cta:active { transform: scale(.985); opacity: .9; }
-  #arm { position: sticky; bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 5; box-shadow: 0 12px 34px rgba(0,0,0,.28); }   /* l’action principale reste toujours sous le pouce */
+  #arm { position: sticky; bottom: max(0px, calc(12px + env(safe-area-inset-bottom) - var(--gap, 0px))); z-index: 5; box-shadow: 0 12px 34px rgba(0,0,0,.28); }   /* l’action principale reste toujours sous le pouce */
   .tries { display: flex; align-items: center; justify-content: center; gap: 16px; margin-top: 4px; font-size: 14px; color: var(--fg3); }
   .tries .textlink { padding: 10px 0; font-size: 14px; font-variant-numeric: tabular-nums; }
   .btn2 { width: 100%; min-height: 52px; margin-top: 22px; border: 1px solid var(--hair2); border-radius: 16px; background: none; font-size: 16px; font-weight: 500; }
@@ -122,7 +124,7 @@
 
   /* Écrans secondaires */
   .nav { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; justify-content: space-between; min-height: 46px;
-    margin: -14px calc(-1 * var(--m)) 0; padding: 6px var(--m); background: var(--veil, transparent); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); }
+    margin: calc(-14px - env(safe-area-inset-top)) calc(-1 * var(--m)) 0; padding: calc(6px + env(safe-area-inset-top)) var(--m) 6px; background: var(--veil, transparent); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); }
   .back { display: inline-flex; align-items: center; gap: 7px; min-height: 40px; padding: 0 10px 0 0; background: none; border: 0; font-size: 17px; }
   .nav-v { font-size: 15px; color: var(--fg2); font-variant-numeric: tabular-nums; }
   .choices { border-bottom: 1px solid var(--hair); }
@@ -163,12 +165,14 @@
   @keyframes pulse { 0%, 100% { box-shadow: 0 0 0 0 var(--accent); } 55% { box-shadow: 0 0 0 10px transparent; } }
   .foot { display: flex; justify-content: space-between; margin-top: 4px; }
 
-  #toast { position: fixed; left: var(--m); right: var(--m); bottom: calc(22px + env(safe-area-inset-bottom)); z-index: 50; padding: 14px 16px; border-radius: 14px;
+  #toast { position: fixed; left: var(--m); right: var(--m); bottom: max(8px, calc(22px + env(safe-area-inset-bottom) - var(--gap, 0px))); z-index: 50; padding: 14px 16px; border-radius: 14px;
     background: var(--fg); color: var(--on-fg); font-size: 15px; text-align: center; opacity: 0; transform: translateY(10px); pointer-events: none; transition: opacity .25s ease, transform .25s ease; }
   #toast.on { opacity: 1; transform: none; }
 
   /* ———— Nuit et aube : repris tels quels ———— */
-  #ring, #night { padding: 24px 20px 32px; }
+  /* De bord à bord : le fond passe sous la barre d’état et sous la barre du bas, le contenu reste entre les deux. */
+  #ring, #night { margin: calc(-1 * env(safe-area-inset-top)) 0 calc(-1 * env(safe-area-inset-bottom)); min-height: calc(100% + env(safe-area-inset-top) + env(safe-area-inset-bottom));
+    padding: calc(24px + env(safe-area-inset-top)) 20px calc(32px + env(safe-area-inset-bottom)); }
   /* Nuit */
   #night { background:#000; justify-content:center; align-items:center; text-align:center; max-width:none; }
   #night .clock { font-size:22vw; font-weight:100; color:#3a2a22; font-variant-numeric:tabular-nums; line-height:1; }
@@ -198,9 +202,37 @@
   #night #cancel { margin-top: 40px; width: auto; padding: 12px 26px; background: transparent; border: 1px solid #2a2019; color: #5a463a; font-weight: 500; }
   #ring #awake:active, #night #cancel:active { transform: scale(.98); }
 </style>
+<script>
+/* Plein écran sur iPhone.
+   Lancée depuis l’écran d’accueil, la page s’étend sous la barre d’état, mais iOS lui annonce une hauteur amputée de cette barre :
+   tout s’arrête alors avant le bas de l’écran. Ce cas se reconnaît à ce qu’il manque exactement la hauteur de la barre d’état ;
+   on donne alors la vraie hauteur à la mise en page (--full). --gap est ce qui manque encore sous la zone « fixe », pour ce qui s’accroche en bas. */
+(function(){
+  var root=document.documentElement, mq=function(q){ return !!window.matchMedia && matchMedia(q).matches; };
+  function statusBar(){   // hauteur de la barre d’état, mesurée sur un élément témoin
+    var d=document.createElement('div'); d.style.cssText='position:fixed;top:0;left:0;width:0;height:env(safe-area-inset-top);visibility:hidden;pointer-events:none';
+    root.appendChild(d); var h=d.getBoundingClientRect().height; root.removeChild(d); return h||0;
+  }
+  function fit(){
+    var full=0, gap=0;
+    try{
+      if((navigator.standalone===true || mq('(display-mode: standalone)')) && window.screen && mq('(orientation: portrait)')){
+        var screenH=Math.max(screen.width,screen.height), miss=screenH-root.clientHeight, bar=statusBar();
+        if(bar>0 && Math.abs(miss-bar)<=2) full=screenH;
+      }
+      if(full){ var fx=document.getElementById('fx'); gap=Math.max(0,Math.round(full-(fx ? fx.getBoundingClientRect().height : root.clientHeight))); }
+    }catch(e){}
+    if(full) root.style.setProperty('--full',full+'px'); else root.style.removeProperty('--full');
+    root.style.setProperty('--gap',gap+'px');
+  }
+  fit();
+  ['DOMContentLoaded','load','pageshow','resize','orientationchange'].forEach(function(n){ addEventListener(n,function(){ fit(); setTimeout(fit,350); }); });
+  setTimeout(fit,1200);
+})();
+</script>
 </head>
 <body>
-<div id="sky" aria-hidden="true"></div>
+<div id="sky" aria-hidden="true"></div><i id="fx" aria-hidden="true"></i>
 <div id="toast" role="status"></div>
 
 <!-- ACCUEIL -->
@@ -684,13 +716,16 @@ function dawnAt(p){
     btn:Math.min(1,0.35+0.65*p/0.15)
   };
 }
+/* Fond de la page : le dégradé du ciel, plus une couleur unie (le haut du ciel). iOS ne retient que cette couleur unie
+   pour teinter le dessous de la barre d’état et ce qui dépasse de la page ; sans elle, il met du blanc. */
+const pageBg = d => 'linear-gradient(180deg,'+rgb(d.sky1)+','+rgb(d.sky2)+') '+rgb(d.sky1);
 function renderDawn(p){
   const d=dawnAt(p), st=$('ring').style;
   st.setProperty('--sky1',rgb(d.sky1)); st.setProperty('--sky2',rgb(d.sky2)); st.setProperty('--hz',rgba(d.hz,d.hzA));
   st.setProperty('--sunc',rgb(d.sun)); st.setProperty('--halo',rgba(d.sun,d.halo));
   st.setProperty('--sy',d.sy.toFixed(2)+'%'); st.setProperty('--sr',d.sr.toFixed(2)+'vmin');
   st.setProperty('--fg',rgb(d.fg)); st.setProperty('--btn',d.btn.toFixed(2));
-  document.body.style.background='linear-gradient(180deg,'+rgb(d.sky1)+','+rgb(d.sky2)+')';
+  document.body.style.background=pageBg(d);
 }
 const ringP = () => Math.min(1,Math.max(0,(Date.now()-ringStart)/1000/fadeSec));
 
@@ -711,7 +746,7 @@ function paintSky(p){
   st.setProperty('--sunc',rgb(d.sun)); st.setProperty('--halo',rgba(d.sun,d.halo));
   st.setProperty('--sy',d.sy.toFixed(2)+'%'); st.setProperty('--sr',d.sr.toFixed(2)+'vmin'); st.setProperty('--veil',rgba(d.sky1,0.93));
   root.dataset.sky = p>=0.62 ? 'day' : 'night';                       // l’encre bascule au même instant que sur l’écran de l’aube
-  if(view!=='ring' && view!=='night') document.body.style.background='linear-gradient(180deg,'+rgb(d.sky1)+','+rgb(d.sky2)+')';
+  if(view!=='ring' && view!=='night') document.body.style.background=pageBg(d);
   const m=document.querySelector('meta[name=theme-color]'); if(m) m.setAttribute('content',rgb(d.sky1));
 }
 function skyTo(p, ms){
