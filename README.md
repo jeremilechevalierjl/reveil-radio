@@ -13,3 +13,11 @@ Ouvrir la page dans Safari, toucher « Partager », puis « Sur l'écran d'accue
 ## Utilisation
 
 Laisser l'app ouverte la nuit, téléphone branché, volume assez fort et luminosité au maximum.
+
+## Mise en ligne
+
+La page est servie par GitHub Pages depuis la branche `gh-pages`, à l'adresse
+<https://jeremilechevalierjl.github.io/reveil-radio/>.
+
+Pour qu'une modification soit visible en ligne, il faut l'envoyer sur `main` **et** sur `gh-pages` :
+les deux branches doivent toujours pointer sur le même commit.
