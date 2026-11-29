@@ -1,0 +1,1451 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>Réveil Radio</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Réveil">
+<meta name="theme-color" content="#04020c">
+<meta name="robots" content="noindex, nofollow">
+<link rel="apple-touch-icon" href="icon.png">
+<link rel="manifest" href="manifest.json">
+<style>
+  /* DIRECTION — L’app est un ciel : celui de l’aube, arrêté à l’heure qu’il est (la nuit d’avant l’aube, ou le plein jour).
+     Tout se pose directement dessus, aligné à gauche, sans cartes : des chiffres très fins comme sur un instrument,
+     des filets à la place des boîtes, une seule couleur vive, celle du premier rayon. L’écran de l’aube lui-même n’est pas touché. */
+  :root {
+    --m: 24px;
+    --ui: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Segoe UI", Roboto, sans-serif;
+    --serif: ui-serif, "New York", "Iowan Old Style", "Palatino Linotype", Georgia, serif;
+    /* encre de nuit */
+    --fg: #f5f0e8; --fg2: rgba(245,240,232,.66); --fg3: rgba(245,240,232,.44);
+    --hair: rgba(245,240,232,.14); --hair2: rgba(245,240,232,.3); --fill: rgba(245,240,232,.075);
+    --on-fg: #0d0710; --accent: #ff7d4f; --warn: #ff9c85;
+  }
+  :root[data-sky="day"] {
+    /* encre de jour */
+    --fg: #2a1608; --fg2: rgba(42,22,8,.68); --fg3: rgba(42,22,8,.48);
+    --hair: rgba(42,22,8,.14); --hair2: rgba(42,22,8,.32); --fill: rgba(42,22,8,.055);
+    --on-fg: #fff8ec; --accent: #cf4410; --warn: #b3311a;
+  }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  [hidden] { display: none !important; }
+  html, body { margin: 0; height: 100%; }
+  body { padding: env(safe-area-inset-top) 0 env(safe-area-inset-bottom); overscroll-behavior: none; background: #04020c;
+    font-family: var(--ui); color: var(--fg); transition: color .5s linear; }
+  button, input, select { font-family: inherit; color: inherit; }
+  button { cursor: pointer; }
+  :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+
+  /* Le ciel : la même recette que l’écran de l’aube, sur un calque fixe derrière tout le reste. */
+  #sky { position: fixed; inset: 0; z-index: -1; pointer-events: none;
+    background:
+      radial-gradient(circle at 50% var(--sy,112%), var(--sunc,#ff3a1a) 0, var(--sunc,#ff3a1a) var(--sr,9vmin), var(--halo,transparent) calc(var(--sr,9vmin) + 1.2vmin), transparent calc(var(--sr,9vmin) * 4.4)),
+      radial-gradient(150% 75% at 50% 100%, var(--hz,transparent) 0, transparent 72%),
+      linear-gradient(180deg, var(--sky1,#04020c), var(--sky2,#100616)); }
+  body[data-view="ring"] #sky, body[data-view="night"] #sky { display: none; }
+
+  .view { display: none; min-height: 100%; padding: 14px var(--m) 22px; max-width: 520px; margin: 0 auto; flex-direction: column; }
+  .view.on { display: flex; animation: enter .38s ease both; }
+  @keyframes enter { from { opacity: 0; } to { opacity: 1; } }
+  #night.on { animation: nightfall 1.1s ease both; }
+  #ring.on { animation: none; }
+  @keyframes nightfall { from { opacity: 0; } to { opacity: 1; } }
+  @media (prefers-reduced-motion: reduce) { .view.on, #night.on, .go.pulse { animation: none; } }
+  .spacer { flex: 1; min-height: 22px; }
+  #home { padding-bottom: 8px; } #home .spacer { min-height: 14px; }
+
+  /* En-tête et chiffres */
+  .top { display: flex; align-items: center; justify-content: space-between; min-height: 30px; }
+  .eyebrow { font-size: 13px; letter-spacing: .01em; color: var(--fg2); }
+  .hero { margin: 18px 0 24px; }
+  .hero-k { font-size: 15px; color: var(--fg2); }
+  .hero-time { position: relative; display: inline-block; }
+  .num-xl { display: block; font-weight: 200; font-size: clamp(88px, 28.5vw, 128px); line-height: .94; letter-spacing: -.05em; margin-left: -.045em;
+    font-variant-numeric: tabular-nums lining-nums; }
+  .num-xl.days { font-size: clamp(72px, 23vw, 104px); letter-spacing: -.045em; }
+  .hero-s { font-size: 15px; line-height: 1.4; color: var(--fg2); margin-top: 12px; }
+  .hero-s + .hero-s { margin-top: 2px; color: var(--fg3); }
+  .title { font-size: 30px; line-height: 1.12; font-weight: 600; letter-spacing: -.022em; margin: 14px 0 10px; text-wrap: balance; }
+  .lead { font-size: 15px; line-height: 1.5; color: var(--fg2); margin: 0 0 18px; max-width: 34em; }
+  .sec { font-size: 13px; font-weight: 400; color: var(--fg3); margin: 30px 0 8px; }
+
+  /* Lignes de réglage : libellé à gauche, valeur à droite, la liste native du téléphone posée par-dessus (invisible) */
+  .list { border-top: 1px solid var(--hair); }
+  .row { position: relative; display: flex; flex-wrap: wrap; align-items: center; column-gap: 12px; width: 100%; min-height: 54px; margin: 0; padding: 8px 0;
+    border: 0; border-bottom: 1px solid var(--hair); background: none; text-align: left; font-size: 17px; }
+  .row .k { flex: 1; min-width: 0; }
+  .row .h { flex: 0 0 100%; margin: 0 0 4px; padding-right: 28px; font-size: 12.5px; line-height: 1.4; color: var(--fg3); }   /* l’explication prend toute la largeur, sous la ligne */
+  .row .v { flex: none; max-width: 64%; color: var(--fg2); font-size: 16px; text-align: right; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; font-variant-numeric: tabular-nums; }
+  .row .v.empty { color: var(--fg3); }
+  .row .chev { flex: none; color: var(--fg3); }
+  .row .unit { flex: none; margin-left: -6px; color: var(--fg3); font-size: 15px; }
+  button.row:active .k, label.row:active .k { opacity: .6; }
+  .cover { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; border: 0; opacity: 0; font-size: 16px; -webkit-appearance: none; appearance: none; cursor: pointer; }
+  .num { flex: none; width: 86px; padding: 8px 0; border: 0; border-radius: 0; background: none; text-align: right; font-size: 17px; font-variant-numeric: tabular-nums; -moz-appearance: textfield; appearance: textfield; }
+  .num::-webkit-outer-spin-button, .num::-webkit-inner-spin-button { -webkit-appearance: none; margin: 0; }
+  .num::placeholder { color: var(--fg3); }
+  .num:focus { outline: none; }
+  .field { margin: 14px 0 4px; }
+  .field label { display: block; font-size: 13px; color: var(--fg2); margin-bottom: 6px; }
+  .field input { width: 100%; min-height: 50px; padding: 13px 14px; border: 1px solid transparent; border-radius: 12px; background: var(--fill); font-size: 16px; -webkit-appearance: none; appearance: none; }
+  .field input:focus { outline: none; border-color: var(--hair2); }
+  .field input::placeholder { color: var(--fg3); }
+  .hint { font-size: 13px; line-height: 1.45; color: var(--fg3); margin: 8px 0 10px; }
+  .hint:empty { display: none; }
+  .hint.err { color: var(--warn); } .hint.ok { color: var(--fg2); }
+  .note { font-size: 13px; line-height: 1.5; color: var(--fg3); margin: 16px 0 0; max-width: 36em; }
+  .banner { margin: 14px 0 0; padding: 2px 0 2px 14px; border-left: 2px solid var(--accent); font-size: 14px; line-height: 1.45; color: var(--fg2); }
+
+  /* Boutons */
+  .cta { display: flex; align-items: center; justify-content: center; gap: 10px; width: 100%; min-height: 58px; padding: 0 22px; border: 0; border-radius: 18px;
+    background: var(--fg); color: var(--on-fg); font-size: 17px; font-weight: 600; letter-spacing: -.01em; text-decoration: none; transition: transform .12s ease, opacity .12s ease; }
+  .cta:active { transform: scale(.985); opacity: .9; }
+  #arm { position: sticky; bottom: calc(12px + env(safe-area-inset-bottom)); z-index: 5; box-shadow: 0 12px 34px rgba(0,0,0,.28); }   /* l’action principale reste toujours sous le pouce */
+  .tries { display: flex; align-items: center; justify-content: center; gap: 16px; margin-top: 4px; font-size: 14px; color: var(--fg3); }
+  .tries .textlink { padding: 10px 0; font-size: 14px; font-variant-numeric: tabular-nums; }
+  .btn2 { width: 100%; min-height: 52px; margin-top: 22px; border: 1px solid var(--hair2); border-radius: 16px; background: none; font-size: 16px; font-weight: 500; }
+  .btn2:active { background: var(--fill); }
+  .ic { position: relative; z-index: 2; flex: none; display: grid; place-items: center; width: 38px; height: 38px; padding: 0; border: 1px solid var(--hair2); border-radius: 50%; background: none; }
+  .ic svg { display: block; } .ic .i-stop { display: none; }
+  .ic.on { background: var(--fg); color: var(--on-fg); border-color: transparent; } .ic.on .i-play { display: none; } .ic.on .i-stop { display: block; }
+  .textlink { background: none; border: 0; padding: 12px 0; font-size: 15px; color: var(--fg2); text-decoration: underline; text-decoration-color: var(--hair2); text-underline-offset: 4px; }
+  .sw { -webkit-appearance: none; appearance: none; position: relative; flex: none; width: 51px; height: 31px; margin: 0; border-radius: 999px; background: var(--hair2); transition: background .2s ease; cursor: pointer; }
+  .sw::before { content: ""; position: absolute; top: 2px; left: 2px; width: 27px; height: 27px; border-radius: 50%; background: #fff; box-shadow: 0 1px 3px rgba(0,0,0,.28); transition: transform .2s ease; }
+  .sw:checked { background: var(--accent); } .sw:checked::before { transform: translateX(20px); }
+  .seg { display: flex; gap: 3px; padding: 3px; margin: 4px 0 6px; border-radius: 13px; background: var(--fill); }
+  .seg button { flex: 1; min-height: 40px; border: 0; border-radius: 10px; background: none; color: var(--fg2); font-size: 15px; font-weight: 500; }
+  .seg button.on { background: var(--fg); color: var(--on-fg); }
+
+  /* Écrans secondaires */
+  .nav { position: sticky; top: 0; z-index: 10; display: flex; align-items: center; justify-content: space-between; min-height: 46px;
+    margin: -14px calc(-1 * var(--m)) 0; padding: 6px var(--m); background: var(--veil, transparent); -webkit-backdrop-filter: blur(16px); backdrop-filter: blur(16px); }
+  .back { display: inline-flex; align-items: center; gap: 7px; min-height: 40px; padding: 0 10px 0 0; background: none; border: 0; font-size: 17px; }
+  .nav-v { font-size: 15px; color: var(--fg2); font-variant-numeric: tabular-nums; }
+  .choices { border-bottom: 1px solid var(--hair); }
+  .choice { display: grid; grid-template-columns: 20px 1fr; column-gap: 14px; width: 100%; padding: 15px 0; border: 0; border-top: 1px solid var(--hair); background: none; text-align: left; }
+  .choice::before { content: ""; box-sizing: border-box; grid-row: 1 / span 2; width: 20px; height: 20px; margin-top: 2px; border-radius: 50%; border: 1.5px solid var(--hair2); }
+  .choice.on::before { border-color: var(--fg); background: radial-gradient(circle, var(--fg) 0 4.5px, transparent 5.2px); }
+  .c-t { font-size: 17px; }
+  .c-d { font-size: 13.5px; line-height: 1.4; color: var(--fg3); margin-top: 3px; }
+  .c-body { padding: 0 0 6px 34px; }
+  .c-body .row:last-child { border-bottom: 0; }
+
+  /* Profil */
+  .big { font-weight: 200; font-size: 88px; line-height: .96; letter-spacing: -.045em; margin-left: -.04em; font-variant-numeric: tabular-nums lining-nums; }
+  .big small { margin-left: 4px; font-size: 20px; font-weight: 400; letter-spacing: 0; color: var(--fg2); }
+  .res-s { font-size: 15px; line-height: 1.5; color: var(--fg2); margin: 12px 0 20px; max-width: 30em; }
+  .fac { list-style: none; margin: 0; padding: 0; border-top: 1px solid var(--hair); }
+  .fac li { display: grid; grid-template-columns: 1fr auto; row-gap: 8px; padding: 12px 0 11px; border-bottom: 1px solid var(--hair); font-size: 16px; }
+  .fac b { font-weight: 500; white-space: nowrap; font-variant-numeric: tabular-nums; }
+  .fac i { grid-column: 1 / -1; height: 3px; border-radius: 2px; background: var(--fg2); }
+  .fac .neg b { color: var(--warn); } .fac .neg i { background: var(--warn); }
+  .fac .zero b { color: var(--fg3); } .fac .zero i { background: var(--hair2); }
+  details { margin-top: 14px; font-size: 13px; line-height: 1.5; color: var(--fg3); }
+  summary { padding: 8px 0; font-size: 14px; color: var(--fg2); cursor: pointer; }
+  details ul { list-style: none; margin: 4px 0 0; padding: 0; } details li { padding: 3px 0; }
+
+  /* Matin */
+  .life { display: flex; align-items: flex-end; gap: 22px; }
+  .years { display: grid; grid-template-columns: repeat(10, 9px); gap: 7px; flex: none; }
+  .years i { width: 9px; height: 9px; border-radius: 50%; border: 1.2px solid var(--fg3); }
+  .years i.l { background: var(--fg); border-color: var(--fg); }
+  .years i.n { background: var(--accent); border-color: var(--accent); }
+  .life .hint { margin: 0; max-width: 12em; }
+  .quote { margin: 30px 0 4px; font-family: var(--serif); font-style: italic; font-size: 21px; line-height: 1.36; max-width: 19em; text-wrap: balance; }
+  .go { justify-content: space-between; padding: 0 20px 0 18px; }
+  .go .g-l { display: flex; align-items: center; gap: 14px; text-align: left; }
+  .go small { display: block; margin-top: 2px; font-size: 12.5px; font-weight: 400; letter-spacing: 0; opacity: .7; }
+  .go.pulse { animation: pulse 1.8s ease-in-out infinite; }
+  @keyframes pulse { 0%, 100% { box-shadow: 0 0 0 0 var(--accent); } 55% { box-shadow: 0 0 0 10px transparent; } }
+  .foot { display: flex; justify-content: space-between; margin-top: 4px; }
+
+  #toast { position: fixed; left: var(--m); right: var(--m); bottom: calc(22px + env(safe-area-inset-bottom)); z-index: 50; padding: 14px 16px; border-radius: 14px;
+    background: var(--fg); color: var(--on-fg); font-size: 15px; text-align: center; opacity: 0; transform: translateY(10px); pointer-events: none; transition: opacity .25s ease, transform .25s ease; }
+  #toast.on { opacity: 1; transform: none; }
+
+  /* ———— Nuit et aube : repris tels quels ———— */
+  #ring, #night { padding: 24px 20px 32px; }
+  /* Nuit */
+  #night { background:#000; justify-content:center; align-items:center; text-align:center; max-width:none; }
+  #night .clock { font-size:22vw; font-weight:100; color:#3a2a22; font-variant-numeric:tabular-nums; line-height:1; }
+  #night .next { color:#4a3a30; margin-top:14px; font-size:16px; }
+  #night .tip { color:#33291f; font-size:13px; margin-top:28px; line-height:1.5; max-width:310px; }
+  #night button { margin-top:40px; width:auto; padding:12px 26px; background:transparent; border:1px solid #2a2019; color:#5a463a; font-weight:500; }
+
+  /* Sonnerie : l'aube. Le ciel, l'horizon et le soleil sont pilotés par des variables mises à jour en continu. */
+  #ring { justify-content:center; text-align:center; max-width:none; color:var(--fg,#4a3a30); transition:color .6s linear;
+    background:
+      radial-gradient(circle at 50% var(--sy,112%), var(--sunc,#ff3a1a) 0, var(--sunc,#ff3a1a) var(--sr,9vmin), var(--halo,rgba(255,58,26,.55)) calc(var(--sr,9vmin) + 1.2vmin), transparent calc(var(--sr,9vmin) * 4.4)),
+      radial-gradient(150% 75% at 50% 100%, var(--hz,transparent) 0, transparent 72%),
+      linear-gradient(180deg, var(--sky1,#000), var(--sky2,#000)); }
+  #ring .inner { max-width:480px; margin:0 auto; width:100%; }
+  #ring .clock { font-size:88px; font-weight:200; font-variant-numeric:tabular-nums; line-height:1; }
+  #ring .station { font-size:18px; margin:14px 0 6px; font-weight:600; }
+  #ring .status { font-size:14px; min-height:20px; line-height:1.45; opacity:.75; }
+  .meter { display:flex; gap:5px; justify-content:center; align-items:flex-end; height:34px; margin:18px 0 0; }
+  .meter i { width:6px; height:4px; border-radius:3px; background:currentColor; opacity:.9; transition:height .12s linear; }
+  .bar { position:relative; height:6px; border-radius:3px; margin:22px 0 8px; overflow:hidden; }
+  .bar::before { content:''; position:absolute; inset:0; background:currentColor; opacity:.18; }
+  .bar i { position:relative; display:block; height:100%; width:0; background:currentColor; border-radius:3px; }
+  .vol { font-size:13px; margin-bottom:34px; min-height:18px; opacity:.75; }
+  #ring button.primary { opacity:var(--btn,.35); box-shadow:0 8px 28px rgba(0,0,0,.28); border:1px solid rgba(255,255,255,.35); }
+  #ring #awake, #night #cancel { font-family: inherit; font-size: 17px; font-weight: 600; border: 0; border-radius: 16px; padding: 16px; width: 100%; min-height: 54px; cursor: pointer; }
+  #ring #awake { background: linear-gradient(135deg,#ffb347,#ff7e5f); color: #1b1206; opacity: var(--btn,.35); box-shadow: 0 8px 28px rgba(0,0,0,.28); border: 1px solid rgba(255,255,255,.35); }
+  #night #cancel { margin-top: 40px; width: auto; padding: 12px 26px; background: transparent; border: 1px solid #2a2019; color: #5a463a; font-weight: 500; }
+  #ring #awake:active, #night #cancel:active { transform: scale(.98); }
+</style>
+</head>
+<body>
+<div id="sky" aria-hidden="true"></div>
+<div id="toast" role="status"></div>
+
+<!-- ACCUEIL -->
+<section id="home" class="view on">
+  <div class="top"><span class="eyebrow" id="today"></span></div>
+  <div class="banner" id="banner" hidden></div>
+  <div class="hero">
+    <div class="hero-k">Réveil</div>
+    <label class="hero-time">
+      <span class="num-xl" id="timeV">07:00</span>
+      <input type="time" id="time" class="cover" value="07:00" aria-label="Heure du réveil">
+    </label>
+    <div class="hero-s" id="countdown"></div>
+    <div class="hero-s" id="rampInfo"></div>
+  </div>
+  <div class="list">
+    <div class="row">
+      <span class="k">Radio</span>
+      <span class="v" id="stationV"></span>
+      <select id="station" class="cover" aria-label="Station de radio"></select>
+      <button class="ic" id="listen" aria-label="Écouter la station">
+        <svg class="i-play" viewBox="0 0 14 14" width="13" height="13" aria-hidden="true"><path d="M3.2 1.4v11.2L12.4 7z" fill="currentColor"/></svg>
+        <svg class="i-stop" viewBox="0 0 14 14" width="12" height="12" aria-hidden="true"><rect x="2" y="2" width="10" height="10" rx="1.6" fill="currentColor"/></svg>
+      </button>
+    </div>
+    <div class="hint" id="listenStatus"></div>
+    <div class="field" id="customWrap" hidden>
+      <label for="customUrl">Adresse du flux (MP3 ou AAC, en https)</label>
+      <input type="url" id="customUrl" placeholder="https://…/flux.mp3" autocapitalize="off" autocorrect="off" spellcheck="false">
+    </div>
+    <button class="row" id="openVoice">
+      <span class="k">Voix</span><span class="v" id="voiceSum"></span>
+      <svg class="chev" viewBox="0 0 8 14" width="8" height="14" aria-hidden="true"><path d="M1 1l6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </button>
+    <label class="row">
+      <span class="k">Après le réveil</span><span class="v" id="afterV"></span>
+      <svg class="chev" viewBox="0 0 8 14" width="8" height="14" aria-hidden="true"><path d="M1 1l6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <select id="after" class="cover">
+        <option value="online">Chess.com, en ligne</option>
+        <option value="computer">Chess.com, contre l’ordinateur</option>
+        <option value="none">Rien</option>
+      </select>
+    </label>
+    <button class="row" id="openProfile">
+      <span class="k">Profil santé</span><span class="v" id="lifeSum"></span>
+      <svg class="chev" viewBox="0 0 8 14" width="8" height="14" aria-hidden="true"><path d="M1 1l6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </button>
+    <button class="row" id="openDay">
+      <span class="k">Jours restants</span><span class="v" id="daysSum"></span>
+      <svg class="chev" viewBox="0 0 8 14" width="8" height="14" aria-hidden="true"><path d="M1 1l6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </button>
+  </div>
+  <div class="spacer"></div>
+  <button class="cta" id="arm">Activer le réveil</button>
+  <div class="tries">Essayer l’aube<button class="textlink" id="test">en 30 s</button><button class="textlink" id="testFull">en 10 min</button></div>
+</section>
+
+<!-- VOIX DU MATIN -->
+<section id="voice" class="view">
+  <nav class="nav">
+    <button class="back" id="vDone"><svg viewBox="0 0 10 18" width="10" height="18" aria-hidden="true"><path d="M9 1L1 9l8 8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Réveil</button>
+  </nav>
+  <h1 class="title">Voix du matin</h1>
+  <p class="lead">Quand tu touches « Je suis réveillé », une voix t’annonce tes jours restants, juste avant ta partie.</p>
+  <div class="list">
+    <label class="row"><span class="k">Me parler au réveil</span><input type="checkbox" class="sw" id="speak"></label>
+  </div>
+  <h2 class="sec">Quelle voix</h2>
+  <div class="choices" id="vMode">
+    <button type="button" class="choice" data-v="sys"><span class="c-t">Voix du téléphone</span><span class="c-d">Immédiate, rien à télécharger. Un peu synthétique.</span></button>
+    <div class="c-body" id="vSys" hidden>
+      <label class="row"><span class="k">Voix</span><span class="v" id="sysVoiceV"></span>
+        <svg class="chev" viewBox="0 0 8 14" width="8" height="14" aria-hidden="true"><path d="M1 1l6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <select id="sysVoice" class="cover"></select></label>
+    </div>
+    <button type="button" class="choice" data-v="free"><span class="c-t">Voix embarquée</span><span class="c-d">Naturelle et gratuite, calculée par ton téléphone. 90 Mo à télécharger une fois, en Wi-Fi de préférence.</span></button>
+    <div class="c-body" id="vFree" hidden>
+      <label class="row"><span class="k">Voix</span><span class="v" id="freeVoiceV"></span>
+        <svg class="chev" viewBox="0 0 8 14" width="8" height="14" aria-hidden="true"><path d="M1 1l6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <select id="freeVoice" class="cover"></select></label>
+    </div>
+    <button type="button" class="choice" data-v="gg"><span class="c-t">Voix Google</span><span class="c-d">Très naturelle. Gratuite dans la limite d’un quota, avec une clé Google.</span></button>
+    <div class="c-body" id="vGg" hidden>
+      <div class="field"><label for="ggKey">Clé API Google</label>
+        <input type="password" id="ggKey" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Colle ta clé ici"></div>
+      <div class="hint">À créer en une minute sur aistudio.google.com/apikey. Elle reste sur ce téléphone et n’est envoyée qu’à Google. Sur l’offre gratuite, Google peut utiliser les phrases envoyées pour améliorer ses services.</div>
+      <label class="row"><span class="k">Voix</span><span class="v" id="ggVoiceV"></span>
+        <svg class="chev" viewBox="0 0 8 14" width="8" height="14" aria-hidden="true"><path d="M1 1l6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <select id="ggVoice" class="cover"></select></label>
+    </div>
+    <button type="button" class="choice" data-v="el"><span class="c-t">Voix ElevenLabs</span><span class="c-d">La plus expressive, avec tes propres voix. Décomptée de tes crédits.</span></button>
+    <div class="c-body" id="vEl" hidden>
+      <div class="field"><label for="elKey">Clé API ElevenLabs</label>
+        <input type="password" id="elKey" autocomplete="off" autocapitalize="off" autocorrect="off" spellcheck="false" placeholder="Colle ta clé ici"></div>
+      <div class="hint">À créer sur elevenlabs.io, dans Réglages puis Clés API. Limite-la à la synthèse vocale et à la lecture des voix, avec un petit plafond de crédits. Elle reste sur ce téléphone.</div>
+      <label class="row"><span class="k">Voix</span><span class="v" id="elVoiceV"></span>
+        <svg class="chev" viewBox="0 0 8 14" width="8" height="14" aria-hidden="true"><path d="M1 1l6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <select id="elVoice" class="cover"><option value="">Entre ta clé pour voir tes voix</option></select></label>
+      <div class="hint" id="elStatus">Chaque matin, une phrase d’environ 150 caractères est décomptée de tes crédits.</div>
+    </div>
+  </div>
+  <button class="btn2" id="vTest">Écouter un essai</button>
+  <div class="hint" id="vTestStatus"></div>
+</section>
+
+<!-- PROFIL SANTÉ -->
+<section id="profile" class="view">
+  <nav class="nav">
+    <button class="back" id="pDone"><svg viewBox="0 0 10 18" width="10" height="18" aria-hidden="true"><path d="M9 1L1 9l8 8" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>Retour</button>
+    <span class="nav-v" id="pSum"></span>
+  </nav>
+  <h1 class="title">Profil santé</h1>
+  <div id="pHero"></div>
+  <div class="seg" id="pMode">
+    <button type="button" data-v="model">Selon mon profil</button>
+    <button type="button" data-v="manual">Âge fixé</button>
+  </div>
+  <div id="manualWrap" hidden>
+    <div class="list" style="margin-top:14px">
+      <label class="row"><span class="k">Âge que tu penses atteindre</span><input type="number" class="num" id="pManual" min="1" max="130" inputmode="numeric" placeholder="—"><span class="unit">ans</span></label>
+    </div>
+  </div>
+  <h2 class="sec">Toi</h2>
+  <div class="list">
+    <label class="row"><span class="k">Date de naissance</span><span class="v" id="pBirthV"></span>
+      <svg class="chev" viewBox="0 0 8 14" width="8" height="14" aria-hidden="true"><path d="M1 1l6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+      <input type="date" id="pBirth" class="cover"></label>
+    <div class="modelOnly">
+      <label class="row"><span class="k">Sexe</span><span class="v" id="pSexV"></span>
+        <svg class="chev" viewBox="0 0 8 14" width="8" height="14" aria-hidden="true"><path d="M1 1l6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>
+        <small class="h">Pour choisir la table de mortalité, qui n’existe que pour ces deux catégories.</small>
+        <select id="pSex" class="cover"><option value="">Choisir…</option><option value="M">Homme</option><option value="F">Femme</option></select></label>
+      <label class="row"><span class="k">Taille</span><input type="number" class="num" id="pHeight" inputmode="decimal" placeholder="—"><span class="unit">cm</span></label>
+      <label class="row"><span class="k">Poids</span><input type="number" class="num" id="pWeight" inputmode="decimal" placeholder="—"><span class="unit">kg</span></label>
+    </div>
+  </div>
+  <div class="hint" id="bmiHint"></div>
+  <div class="modelOnly">
+    <h2 class="sec">Habitudes</h2>
+    <div class="list" id="qHabits"></div>
+    <h2 class="sec">Santé</h2>
+    <div class="list" id="qHealth"></div>
+    <h2 class="sec">Famille</h2>
+    <div class="list" id="qFamily"></div>
+    <h2 class="sec">Hypothèse</h2>
+    <div class="list">
+      <label class="row"><span class="k">Progrès de la médecine</span><input type="checkbox" class="sw" id="pProgress"><small class="h">Décoché : la mortalité reste celle d’aujourd’hui. Coché : elle baisse de 1 % par an, comme ces dernières décennies.</small></label>
+    </div>
+    <div id="detail"></div>
+  </div>
+  <p class="note">Tes réponses restent sur ce téléphone et ne sont envoyées nulle part.</p>
+</section>
+
+<!-- NUIT -->
+<section id="night" class="view">
+  <div class="clock" id="nClock">--:--</div>
+  <div class="next" id="nNext"></div>
+  <div class="tip">Laisse cette page ouverte et le téléphone branché. Règle le volume assez fort et la luminosité au maximum : l’écran reste noir jusqu’à l’aube.</div>
+  <div class="tip" id="nVoice" style="margin-top:10px"></div>
+  <button id="cancel">Annuler le réveil</button>
+</section>
+
+<!-- SONNERIE : AUBE -->
+<section id="ring" class="view">
+  <div class="inner">
+    <div class="clock" id="rClock">--:--</div>
+    <div class="station" id="rStation"></div>
+    <div class="status" id="rStatus"></div>
+    <div class="meter" id="rMeter"><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div>
+    <div class="bar"><i id="rBar"></i></div>
+    <div class="vol" id="rVol"></div>
+    <button class="primary" id="awake">Je suis réveillé</button>
+  </div>
+</section>
+
+
+<!-- MATIN -->
+<section id="morning" class="view">
+  <div class="top"><span class="eyebrow" id="mHello"></span></div>
+  <div class="hero">
+    <div class="num-xl days" id="mDays">—</div>
+    <div class="hero-s" id="mLabel"></div>
+  </div>
+  <div class="life">
+    <div class="years" id="mYears" hidden></div>
+    <div class="hint" id="mLifeL"></div>
+  </div>
+  <blockquote class="quote" id="mQuote"></blockquote>
+  <div><button class="textlink" id="mDetail">Comment c’est calculé</button></div>
+  <div class="spacer"></div>
+  <div id="chessCard">
+    <a class="cta go" id="chessGo" href="https://www.chess.com/play/online" target="_blank" rel="noopener">
+      <span class="g-l">
+        <svg viewBox="0 0 24 24" width="24" height="24" aria-hidden="true"><circle cx="12" cy="6.4" r="3.4" fill="currentColor"/><path d="M9.3 10.6h5.4l-.9 2.1c1.6 1.4 2.7 3.5 3 5.8H7.2c.3-2.3 1.4-4.4 3-5.8z" fill="currentColor"/><rect x="5.5" y="19.6" width="13" height="2.4" rx="1.2" fill="currentColor"/></svg>
+        <span><span id="chessT">Lancer ma partie</span><small id="chessS">Chess.com · partie en ligne</small></span>
+      </span>
+      <svg viewBox="0 0 14 14" width="14" height="14" aria-hidden="true"><path d="M3 11L11 3M5 3h6v6" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </a>
+    <div class="hint" id="chessHint"></div>
+  </div>
+  <div class="foot">
+    <button class="textlink" id="stopRadio">Arrêter la radio</button>
+    <button class="textlink" id="backHome">Réglages</button>
+  </div>
+</section>
+
+<script>
+'use strict';
+/* =====================================================================
+   Réveil Radio — tout tient dans ce fichier.
+   Rien n’est envoyé ailleurs, sauf le texte du matin vers ElevenLabs si tu actives la voix naturelle.
+   ===================================================================== */
+const $ = id => document.getElementById(id);
+const pad = n => String(n).padStart(2,'0');
+const fr = (n,d=0) => n.toLocaleString('fr-FR',{minimumFractionDigits:d,maximumFractionDigits:d});
+const hm = d => pad(d.getHours())+':'+pad(d.getMinutes());
+
+/* ---------- Stockage (tolère un navigateur qui l’interdit) ---------- */
+const mem = {};
+const store = {
+  get(k,def){ if(k in mem) return mem[k]; try{ const v=localStorage.getItem(k); return v==null ? def : JSON.parse(v); }catch(e){ return def; } },
+  set(k,v){ mem[k]=v; try{ localStorage.setItem(k,JSON.stringify(v)); }catch(e){} }
+};
+let toastT=0;
+function toast(msg){ const t=$('toast'); t.textContent=msg; t.classList.add('on'); clearTimeout(toastT); toastT=setTimeout(()=>t.classList.remove('on'),4500); }
+
+/* ---------- Stations ----------
+   u   : adresse lue en priorité (doit autoriser le partage inter-sites pour que le volume progressif fonctionne)
+   alt : adresse de secours, lue sans réglage de volume si la première échoue */
+const STATIONS = [
+  { id:'inter',   n:'France Inter',   u:'https://icecast.radiofrance.fr/franceinter-midfi.mp3' },
+  { id:'info',    n:'franceinfo',     u:'https://icecast.radiofrance.fr/franceinfo-midfi.mp3' },
+  { id:'fip',     n:'FIP',            u:'https://icecast.radiofrance.fr/fip-midfi.mp3' },
+  { id:'culture', n:'France Culture', u:'https://icecast.radiofrance.fr/franceculture-midfi.mp3' },
+  { id:'musique', n:'France Musique', u:'https://icecast.radiofrance.fr/francemusique-midfi.mp3' },
+  { id:'mouv',    n:'Mouv’',         u:'https://icecast.radiofrance.fr/mouv-midfi.mp3' },
+  { id:'nrj',     n:'NRJ',            u:'https://streaming.nrjaudio.fm/oumvmk8fnozc',
+                                      alt:'https://scdn.nrjaudio.fm/adwz2/fr/30001/mp3_128.mp3?origine=fluxradios' },
+  { id:'custom',  n:'Autre (adresse personnalisée)', custom:true }
+];
+const QUOTES = [
+  "Celui-ci ne reviendra pas. Fais-en quelque chose.",
+  "Un jour de moins au compteur, un jour de plus à vivre pleinement.",
+  "Tu n’as pas le temps de remettre à demain.",
+  "Ce que tu fais aujourd’hui compte, parce que tu y échanges un jour de ta vie.",
+  "Le temps est la seule chose que tu ne récupéreras jamais.",
+  "Vis cette journée comme si elle avait de la valeur : elle en a.",
+  "Petit pas aujourd’hui, grande différence au bout du compte."
+];
+const RAMP_MIN = 10;      // durée du réveil en douceur : volume et lumière montent ensemble pendant 10 minutes
+
+/* ---------- Réglages ---------- */
+let S = Object.assign({ time:'07:00', station:'inter', customUrl:'', speak:true, voiceMode:'sys', sysVoice:'', freeVoice:'siwis', ggKey:'', ggVoice:'Sulafat', elKey:'', elVoice:'', elVoiceName:'', after:'online' }, store.get('rr-settings',{}));
+if(!['sys','free','gg','el'].includes(S.voiceMode)) S.voiceMode='sys';
+if(typeof S.station==='number') S.station=['inter','info','fip','culture','musique','mouv','custom'][S.station];
+if(!STATIONS.some(s=>s.id===S.station)) S.station='inter';
+const saveS = () => store.set('rr-settings', S);
+
+STATIONS.forEach(s=>{ const o=document.createElement('option'); o.value=s.id; o.textContent=s.n; $('station').appendChild(o); });
+$('time').value=S.time; $('station').value=S.station; $('customUrl').value=S.customUrl;
+function syncCustom(){ $('customWrap').hidden = S.station!=='custom'; $('stationV').textContent = S.station==='custom' ? 'Autre' : station().n; }
+syncCustom();
+$('time').onchange      = e => { S.time=e.target.value||'07:00'; saveS(); tickHome(); };
+$('station').onchange   = e => { S.station=e.target.value; saveS(); syncCustom(); if(mode==='preview'){ if(stationOk()) startStream(); else stopPreview(); } };
+$('customUrl').onchange = e => { S.customUrl=e.target.value.trim(); saveS(); };
+
+/* ---------- Après le réveil : la partie d’échecs ----------
+   Ces adresses font partie de celles que l’app Chess.com pour iPhone déclare ouvrir elle-même :
+   si l’app est installée, le lien y mène directement ; sinon il ouvre le site. */
+const CHESS = {
+  online:   { u:'https://www.chess.com/play/online',   label:'Lancer ma partie',          sub:'Chess.com · partie en ligne' },
+  computer: { u:'https://www.chess.com/play/computer', label:'Jouer contre l’ordinateur', sub:'Chess.com · contre l’ordinateur' }
+};
+if(S.after!=='none' && !CHESS[S.after]) S.after='online';
+$('after').value=S.after;
+function syncAfter(){ const o=$('after').selectedOptions[0]; $('afterV').textContent = o ? o.textContent : ''; }
+syncAfter();
+$('after').onchange = e => { S.after=e.target.value; saveS(); syncAfter(); };
+const IS_IOS = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform==='MacIntel' && navigator.maxTouchPoints>1);
+
+function station(){ const st=STATIONS.find(s=>s.id===S.station)||STATIONS[0]; return st.custom ? { n:'Ma radio', u:S.customUrl } : st; }
+function stationOk(){ if(S.station==='custom' && !/^https:\/\/\S+/i.test(S.customUrl)){ toast('Indique une adresse de flux commençant par https://'); return false; } return true; }
+function nextAlarm(){ const [h,m]=S.time.split(':').map(Number), d=new Date(); d.setHours(h,m,0,0); if(d<=new Date()) d.setDate(d.getDate()+1); return d.getTime(); }
+function fmtIn(ms){ const t=Math.round(ms/60000), h=Math.floor(t/60), m=t%60; return h ? `${h} h ${pad(m)} min` : `${Math.max(m,1)} min`; }
+function fmtSec(s){ s=Math.max(0,Math.round(s)); return s>=60 ? `${Math.floor(s/60)} min ${pad(s%60)} s` : `${s} s`; }
+
+/* ---------- Vues ---------- */
+let view='home';
+function show(v){
+  view=v; document.body.dataset.view=v;
+  document.querySelectorAll('.view').forEach(e=>e.classList.toggle('on',e.id===v));
+  if(v==='night') document.body.style.background='#000'; else if(v!=='ring') paintSky(skyP);
+  window.scrollTo(0,0);
+}
+
+/* =====================================================================
+   AUDIO
+   Trois niveaux, du meilleur au plus sûr :
+     A. radio → Web Audio → gain : volume progressif partout, y compris sur iPhone
+        (l’iPhone interdit de régler le volume d’un lecteur audio autrement).
+     B. lecteur simple, sans Web Audio : si A échoue ou reste muet. Volume progressif
+        là où le navigateur l’autorise, volume fixe sur iPhone.
+     C. carillon généré sur place : si la radio est injoignable (pas de réseau).
+   ===================================================================== */
+const AU = { ready:false, ctx:null, master:null, an:null, fbuf:null, bbuf:null, radio:null, plain:null, silence:'', chime:'' };
+let mode='idle';            // idle | preview | armed | ringing | playing
+let path='';                // '' | A | B | C
+let live=false, heard=false, lastT=0, lastProg=0, liveSince=0, volLocked=false, chimeTimer=0, chimeWav=false;
+let target=0, ringStart=0, snapAt=0, fadeSec=RAMP_MIN*60, vol=0, duck=1, urlA='', urlB='';   // snapAt : l’instant qui fixe le nombre de jours annoncé ce matin-là
+const MIN_VOL=0.03;
+
+function wavUrl(samples, sr){
+  const n=samples.length, buf=new ArrayBuffer(44+n*2), v=new DataView(buf);
+  const w=(o,s)=>{ for(let i=0;i<s.length;i++) v.setUint8(o+i,s.charCodeAt(i)); };
+  w(0,'RIFF'); v.setUint32(4,36+n*2,true); w(8,'WAVEfmt '); v.setUint32(16,16,true); v.setUint16(20,1,true);
+  v.setUint16(22,1,true); v.setUint32(24,sr,true); v.setUint32(28,sr*2,true); v.setUint16(32,2,true);
+  v.setUint16(34,16,true); w(36,'data'); v.setUint32(40,n*2,true);
+  for(let i=0;i<n;i++) v.setInt16(44+i*2, samples[i], true);
+  return URL.createObjectURL(new Blob([buf],{type:'audio/wav'}));
+}
+function makeChimeWav(){
+  const sr=22050, s=new Int16Array(sr*3);
+  [[523.25,0],[659.25,.35],[783.99,.7]].forEach(([f,d])=>{
+    for(let i=Math.floor(d*sr); i<s.length; i++){ const t=i/sr-d; s[i]+=Math.round(9000*Math.sin(2*Math.PI*f*t)*Math.exp(-3.5*t)*Math.min(1,t*60)); }
+  });
+  return wavUrl(s,sr);
+}
+function initAudio(){
+  if(AU.ready){ if(AU.ctx && AU.ctx.state!=='running') AU.ctx.resume().catch(()=>{}); return; }
+  AU.ready=true;
+  AU.silence=wavUrl(new Int16Array(16000),8000); AU.chime=makeChimeWav();
+  const mk=()=>{ const a=new Audio(); a.preload='auto'; a.setAttribute('playsinline',''); return a; };
+  AU.plain=mk(); AU.radio=mk(); AU.radio.crossOrigin='anonymous';
+  const C=window.AudioContext||window.webkitAudioContext;
+  if(C){ try{
+    AU.ctx=new C();
+    AU.master=AU.ctx.createGain(); AU.master.gain.value=0; AU.master.connect(AU.ctx.destination);
+    AU.an=AU.ctx.createAnalyser(); AU.an.fftSize=1024; AU.an.connect(AU.master);
+    AU.fbuf=new Float32Array(AU.an.fftSize); AU.bbuf=new Uint8Array(AU.an.fftSize);
+    AU.ctx.createMediaElementSource(AU.radio).connect(AU.an);
+    AU.ctx.resume().catch(()=>{});
+  }catch(e){ AU.ctx=null; AU.master=null; AU.an=null; } }
+  AU.radio.addEventListener('error', ()=>{ if(path==='A') escalate(); });
+  AU.plain.addEventListener('error', ()=>{ if(path==='B') escalate(); });
+}
+function tryPlay(el, onRefused){
+  let p; try{ p=el.play(); }catch(e){ if(onRefused) onRefused(); return; }
+  if(p && p.catch) p.catch(e=>{ if(onRefused && e && e.name!=='AbortError') onRefused(); });
+}
+/* À appeler dans un geste de l’utilisateur : autorise les deux lecteurs à jouer plus tard sans nouveau geste. */
+function unlock(){
+  initAudio();
+  [AU.radio,AU.plain].forEach(el=>{ el.loop=true; el.src=AU.silence; try{ el.volume=1; }catch(e){} tryPlay(el); });
+}
+function level(){
+  if(!AU.an) return 0; let m=0;
+  if(AU.an.getFloatTimeDomainData){ AU.an.getFloatTimeDomainData(AU.fbuf); for(let i=0;i<AU.fbuf.length;i++){ const a=Math.abs(AU.fbuf[i]); if(a>m) m=a; } }
+  else { AU.an.getByteTimeDomainData(AU.bbuf); for(let i=0;i<AU.bbuf.length;i++){ const a=Math.abs(AU.bbuf[i]-128)/128; if(a>m) m=a; } }
+  return m;
+}
+function applyVol(){
+  const v=Math.max(0,Math.min(1,vol*duck));
+  if(AU.master){ try{ AU.master.gain.setTargetAtTime(v, AU.ctx.currentTime, 0.2); }catch(e){} }
+  if(path==='B' || chimeWav){ try{ AU.plain.volume=v; }catch(e){} }
+}
+function startStream(){
+  const st=station(); urlA=st.u; urlB=st.alt||st.u;
+  stopChime(); live=false; heard=false; lastT=0; lastProg=Date.now(); volLocked=false;
+  if(AU.ctx && AU.ctx.state!=='running') AU.ctx.resume().catch(()=>{});
+  if(AU.ctx){
+    path='A'; AU.radio.loop=false; AU.radio.src=urlA;
+    tryPlay(AU.radio, ()=>{ if(path==='A') escalate(); });
+  } else { path='A'; escalate(); }
+  applyVol();
+}
+function escalate(){
+  if(path==='A'){
+    path='B'; live=false; lastT=0; lastProg=Date.now();
+    try{ AU.radio.pause(); }catch(e){}
+    const el=AU.plain; el.loop=false; el.src=urlB;
+    try{ el.volume=0.5; volLocked=Math.abs(el.volume-0.5)>0.01; }catch(e){ volLocked=true; }
+    applyVol(); tryPlay(el, ()=>{ if(path==='B') escalate(); });
+  } else if(path==='B'){
+    path='C'; live=false;
+    try{ AU.plain.pause(); }catch(e){}
+    if(mode==='preview'){ stopPreview('Impossible de lire cette radio ici. Dans un aperçu c’est normal : il bloque les radios en ligne. Sinon, vérifie ta connexion.'); return; }
+    startChime();
+  }
+}
+function chimeOnce(){
+  const c=AU.ctx, t=c.currentTime;
+  [[523.25,0],[659.25,.35],[783.99,.7]].forEach(([f,d])=>{
+    const o=c.createOscillator(), g=c.createGain(); o.type='sine'; o.frequency.value=f;
+    g.gain.setValueAtTime(0,t+d); g.gain.linearRampToValueAtTime(.5,t+d+.03); g.gain.exponentialRampToValueAtTime(.001,t+d+1.2);
+    o.connect(g).connect(AU.master); o.start(t+d); o.stop(t+d+1.3);
+  });
+}
+function startChime(){
+  if(AU.ctx && AU.ctx.state==='running'){ chimeWav=false; chimeOnce(); chimeTimer=setInterval(chimeOnce,3000); }
+  else { chimeWav=true; const el=AU.plain; el.loop=true; el.src=AU.chime; applyVol(); tryPlay(el); }
+}
+function stopChime(){ clearInterval(chimeTimer); chimeTimer=0; if(chimeWav && AU.plain){ try{ AU.plain.pause(); }catch(e){} } chimeWav=false; }
+/* Coupe tout son. keepAlive : laisse un silence en boucle pour que la page reste autorisée à jouer (réveil armé). */
+function silenceAll(keepAlive){
+  path=''; live=false; stopChime(); vol=0; duck=1; stopVoice();
+  if(!AU.ready) return;
+  if(AU.master){ try{ AU.master.gain.cancelScheduledValues(AU.ctx.currentTime); AU.master.gain.setTargetAtTime(0,AU.ctx.currentTime,0.05); }catch(e){} }
+  [AU.radio,AU.plain].forEach(el=>{ try{
+    el.pause();
+    if(keepAlive){ el.loop=true; el.src=AU.silence; el.volume=1; tryPlay(el); } else { el.removeAttribute('src'); el.load(); }
+  }catch(e){} });
+}
+/* Surveille la lecture et bascule sur le niveau suivant si rien ne sort. */
+function monitor(){
+  if(path!=='A' && path!=='B') return;
+  const el = path==='A' ? AU.radio : AU.plain, now=Date.now(), t=el.currentTime;
+  if(path==='A' && AU.ctx && AU.ctx.state!=='running') AU.ctx.resume().catch(()=>{});
+  if(!el.paused && t>0.3 && t!==lastT){
+    lastT=t; lastProg=now;
+    if(!live){ live=true; liveSince=now; }
+  }
+  if(now-lastProg > (live ? 20000 : 12000)){ escalate(); return; }
+  if(path==='A' && live && !heard){
+    if(level()>1e-4){ heard=true; try{ AU.plain.pause(); }catch(e){} }   // radio entendue : le silence de maintien du second lecteur n’est plus utile
+    else if(now-liveSince>6000) escalate();        // le lecteur avance mais Web Audio ne reçoit rien : on passe au lecteur simple
+  }
+}
+function statusText(){
+  if(path==='C') return 'Radio injoignable : sonnerie de secours';
+  if(!live) return 'Connexion à la radio…';
+  if(path==='B' && volLocked) return 'En direct · volume fixe sur cet appareil';
+  return 'En direct';
+}
+
+/* ---------- Écran allumé ---------- */
+let lock=null;
+async function keepAwake(){ try{ if('wakeLock' in navigator && !lock){ lock=await navigator.wakeLock.request('screen'); lock.addEventListener('release',()=>{ lock=null; }); } }catch(e){} }
+function letSleep(){ try{ if(lock) lock.release(); }catch(e){} lock=null; }
+document.addEventListener('visibilitychange',()=>{ if(document.visibilityState==='visible' && mode!=='idle'){ keepAwake(); if(AU.ctx && AU.ctx.state!=='running') AU.ctx.resume().catch(()=>{}); tick(); } });
+
+/* ---------- Écoute immédiate de la station ---------- */
+function setListen(text, cls){ const e=$('listenStatus'); e.textContent=text; e.className='hint'+(cls?' '+cls:''); }
+function stopPreview(msg){
+  silenceAll(false); mode='idle'; $('listen').classList.remove('on'); $('listen').setAttribute('aria-label','Écouter la station');
+  if(msg) setListen(msg,'err'); else setListen('');
+}
+$('listen').onclick = () => {
+  if(mode==='preview'){ stopPreview(); return; }
+  if(mode!=='idle' || !stationOk()) return;
+  unlock(); mode='preview'; vol=1; duck=1; startStream();
+  $('listen').classList.add('on'); $('listen').setAttribute('aria-label','Arrêter l’écoute'); setListen('Connexion à la radio…');
+};
+
+/* =====================================================================
+   AUBE : pendant les 10 minutes, l’écran passe du noir au plein jour, au même rythme que le volume.
+   Chaque ligne : avancement, haut du ciel, bas du ciel, lueur d’horizon (couleur, opacité), soleil.
+   ===================================================================== */
+const hex = h => [parseInt(h.slice(1,3),16),parseInt(h.slice(3,5),16),parseInt(h.slice(5,7),16)];
+const mix = (a,b,t) => a.map((v,i)=>v+(b[i]-v)*t);
+const rgb = c => 'rgb('+c.map(v=>Math.round(v)).join(',')+')';
+const rgba = (c,a) => 'rgba('+c.map(v=>Math.round(v)).join(',')+','+a.toFixed(3)+')';
+const DAWN = [
+  [0.00,'#000000','#000000','#78142a',0.00,'#ff3a1a'],
+  [0.08,'#03020a','#0d0514','#961e3c',0.22,'#ff3a1a'],
+  [0.20,'#0a0820','#2c0e2a','#e13c37',0.50,'#ff4a22'],
+  [0.35,'#17153f','#7a2230','#ff6932',0.72,'#ff6a26'],
+  [0.50,'#2c3468','#d8562c','#ff963c',0.85,'#ff8a2a'],
+  [0.65,'#5878b0','#f79a45','#ffc35f',0.80,'#ffbe4a'],
+  [0.80,'#93bfe6','#ffcf7e','#ffe196',0.70,'#ffe08a'],
+  [1.00,'#e4f3ff','#fff4d2','#fff5d7',0.60,'#fffbe8']
+].map(r=>[r[0],hex(r[1]),hex(r[2]),hex(r[3]),r[4],hex(r[5])]);
+const FG_NIGHT=[74,58,48], FG_LIGHT=[255,247,234], FG_DARK=[42,22,8];
+function dawnAt(p){
+  p=Math.max(0,Math.min(1,p)); let i=1; while(i<DAWN.length-1 && p>DAWN[i][0]) i++;
+  const a=DAWN[i-1], b=DAWN[i], t=(p-a[0])/(b[0]-a[0]), s=Math.max(0,(p-0.2)/0.8);
+  return {
+    sky1:mix(a[1],b[1],t), sky2:mix(a[2],b[2],t), hz:mix(a[3],b[3],t), hzA:a[4]+(b[4]-a[4])*t, sun:mix(a[5],b[5],t),
+    sy:112-98*s, sr:9+6*s,                                   // le soleil monte depuis sous l’horizon jusqu’en haut de l’écran, et grossit
+    halo:0.55*Math.min(1,p/0.1),                             // au tout début, noir complet : la lueur n’apparaît que peu à peu
+    fg: p<0.12 ? mix(FG_NIGHT,FG_LIGHT,p/0.12) : p<0.62 ? FG_LIGHT : FG_DARK,   // texte clair la nuit, sombre dès que le ciel s’éclaircit (bascule nette : le texte reste toujours lisible)
+    btn:Math.min(1,0.35+0.65*p/0.15)
+  };
+}
+function renderDawn(p){
+  const d=dawnAt(p), st=$('ring').style;
+  st.setProperty('--sky1',rgb(d.sky1)); st.setProperty('--sky2',rgb(d.sky2)); st.setProperty('--hz',rgba(d.hz,d.hzA));
+  st.setProperty('--sunc',rgb(d.sun)); st.setProperty('--halo',rgba(d.sun,d.halo));
+  st.setProperty('--sy',d.sy.toFixed(2)+'%'); st.setProperty('--sr',d.sr.toFixed(2)+'vmin');
+  st.setProperty('--fg',rgb(d.fg)); st.setProperty('--btn',d.btn.toFixed(2));
+  document.body.style.background='linear-gradient(180deg,'+rgb(d.sky1)+','+rgb(d.sky2)+')';
+}
+const ringP = () => Math.min(1,Math.max(0,(Date.now()-ringStart)/1000/fadeSec));
+
+/* ---------- Le ciel de l’app ----------
+   Partout ailleurs que pendant le réveil, le fond est ce même ciel, arrêté à l’heure qu’il est :
+   la nuit d’avant l’aube (la première lueur affleure en bas de l’écran), ou le ciel de plein jour.
+   Activer le réveil l’éteint jusqu’au noir ; « Je suis réveillé » le laisse au grand jour. Un seul ciel, d’un bout à l’autre. */
+const NIGHT_P=0.09, DAY_P=1;
+const darkMQ = window.matchMedia ? matchMedia('(prefers-color-scheme: dark)') : { matches:true };
+const calmMQ = window.matchMedia ? matchMedia('(prefers-reduced-motion: reduce)') : { matches:false };
+let skyP=null, skyGoal=null, skyRaf=0, dayLock=false;
+const nightHour = () => { const h=new Date().getHours(); return h>=21 || h<6; };
+function skyTarget(){ return dayLock ? DAY_P : (darkMQ.matches || nightHour()) ? NIGHT_P : DAY_P; }
+function paintSky(p){
+  if(p==null) p=skyTarget();
+  skyP=p; const d=dawnAt(p), root=document.documentElement, st=root.style;
+  st.setProperty('--sky1',rgb(d.sky1)); st.setProperty('--sky2',rgb(d.sky2)); st.setProperty('--hz',rgba(d.hz,d.hzA));
+  st.setProperty('--sunc',rgb(d.sun)); st.setProperty('--halo',rgba(d.sun,d.halo));
+  st.setProperty('--sy',d.sy.toFixed(2)+'%'); st.setProperty('--sr',d.sr.toFixed(2)+'vmin'); st.setProperty('--veil',rgba(d.sky1,0.93));
+  root.dataset.sky = p>=0.62 ? 'day' : 'night';                       // l’encre bascule au même instant que sur l’écran de l’aube
+  if(view!=='ring' && view!=='night') document.body.style.background='linear-gradient(180deg,'+rgb(d.sky1)+','+rgb(d.sky2)+')';
+  const m=document.querySelector('meta[name=theme-color]'); if(m) m.setAttribute('content',rgb(d.sky1));
+}
+function skyTo(p, ms){
+  cancelAnimationFrame(skyRaf); skyGoal=p;
+  const from = skyP==null ? p : skyP, t0=performance.now(), dur=ms||1200;
+  if(from===p || calmMQ.matches){ paintSky(p); return; }
+  const step=now=>{ const k=Math.min(1,(now-t0)/dur), e = k<.5 ? 2*k*k : 1-Math.pow(-2*k+2,2)/2; paintSky(from+(p-from)*e); if(k<1) skyRaf=requestAnimationFrame(step); };
+  skyRaf=requestAnimationFrame(step);
+}
+paintSky(skyTarget()); skyGoal=skyP; document.body.dataset.view='home';
+if(darkMQ.addEventListener) darkMQ.addEventListener('change',()=>{ if(view!=='ring' && view!=='night') skyTo(skyTarget(),1600); });
+
+/* ---------- Réveil ---------- */
+function arm(){
+  if(!stationOk()) return;
+  if(mode==='preview') stopPreview();
+  unlock(); silenceAll(true);
+  target=nextAlarm(); store.set('rr-armed',target); $('banner').hidden=true;
+  dayLock=false; skyTo(0,1100);                                   // le ciel s’éteint : la nuit commence
+  mode='armed'; keepAwake(); show('night'); tick(); nightVoice();
+}
+/* Dès le coucher, on prépare la phrase du lendemain : au réveil, plus rien à télécharger ni à calculer. */
+function nightVoice(){
+  const el=$('nVoice'); el.textContent='';
+  if(!S.speak || !naturalReady() || !AU.ctx) return;
+  prepVoice(morningText(target)); const job=voiceJob; if(!job) return;
+  el.textContent='Voix du matin : préparation…';
+  job.p.then(()=>{ if(voiceJob===job && mode==='armed') el.textContent='Voix du matin : prête.'; },
+             ()=>{ if(voiceJob===job && mode==='armed') el.textContent='Voix naturelle indisponible : la voix du téléphone prendra le relais.'; });
+}
+function disarm(){ silenceAll(false); mode='idle'; store.set('rr-armed',0); letSleep(); tickHome(); show('home'); skyTo(skyTarget(),900); }
+function ring(seconds, at){
+  mode='ringing'; fadeSec=seconds; ringStart=Date.now(); snapAt=at||ringStart; vol=0; duck=1; store.set('rr-armed',0);
+  if(AU.master){ try{ AU.master.gain.cancelScheduledValues(AU.ctx.currentTime); AU.master.gain.value=0; }catch(e){} }
+  $('rStation').textContent=station().n; $('rBar').style.width='0'; $('rVol').textContent='';
+  renderDawn(0); show('ring'); keepAwake(); startStream(); prepVoice(S.speak ? morningText(snapAt) : ''); tick();
+}
+function awake(){
+  if(path==='C' || !live){ silenceAll(false); mode='idle'; letSleep(); }
+  else { mode='playing'; vol=Math.max(vol,0.5); duck=1; applyVol(); }
+  dayLock=true; cancelAnimationFrame(skyRaf); paintSky(ringP()); skyTo(DAY_P,1400);   // le ciel reprend là où l’aube en était, et finit de se lever
+  const text=renderMorning(true); show('morning');
+  if(text) say(text,null,chessReady); else chessReady();
+}
+/* La partie est lancée : le réveil a fait son travail, la radio s’arrête. */
+function chessLaunched(){
+  if(mode==='playing'){ silenceAll(false); mode='idle'; letSleep(); } else stopVoice();
+  $('stopRadio').hidden=true; $('chessGo').classList.remove('pulse'); $('chessHint').textContent='Bonne partie !';
+}
+/* Appelée dès que la voix a fini d’annoncer les jours restants. */
+function chessReady(){
+  if(view!=='morning' || S.after==='none') return;
+  let opened=false;
+  if(!IS_IOS){ try{ const w=window.open(CHESS[S.after].u,'_blank'); if(w){ opened=true; try{ w.opener=null; }catch(e){} } }catch(e){} }   // là où le navigateur l’autorise, la partie s’ouvre toute seule
+  if(opened) chessLaunched();
+  else { $('chessGo').classList.add('pulse'); $('chessHint').textContent='Touche le bouton pour ouvrir ta partie.'; }   // sur iPhone, ouvrir une autre app exige un appui
+}
+function fadeVol(p){ return Math.pow(MIN_VOL, 1-p); }   // montée régulière à l’oreille (linéaire en décibels)
+
+function tick(){
+  const now=new Date();
+  if(mode==='armed'){
+    $('nClock').textContent=hm(now);
+    $('nNext').textContent=`${station().n} à ${hm(new Date(target))} · dans ${fmtIn(target-now)}`;
+    if(now.getTime()>=target) ring(RAMP_MIN*60, target);
+  } else if(mode==='ringing'){
+    monitor();
+    const p=ringP();
+    $('rClock').textContent=hm(now); $('rStatus').textContent=statusText();
+    vol=fadeVol(p); applyVol();
+    $('rBar').style.width=(p*100)+'%';
+    $('rVol').textContent = p<1 ? `Le volume et la lumière montent · encore ${fmtSec((1-p)*fadeSec)}` : 'Plein volume, plein jour';
+  } else if(mode==='preview'){
+    monitor();
+    if(mode==='preview'){ vol=1; applyVol(); if(live) setListen(statusText(),'ok'); else setListen('Connexion à la radio…'); }
+  }
+}
+setInterval(tick,500);
+/* Rendu fluide de l’aube et des petites barres (la preuve visuelle que du son arrive, même quand il est encore très bas). */
+setInterval(()=>{
+  if(mode!=='ringing') return;
+  renderDawn(ringP());
+  const bars=$('rMeter').children; let l=0;
+  if(path==='A' && live) l=Math.min(1,level()*2.2); else if((path==='B' && live) || path==='C') l=0.45;
+  for(let i=0;i<bars.length;i++) bars[i].style.height=(4+30*l*(0.35+0.65*Math.random()))+'px';
+},120);
+const cap = s => s.charAt(0).toUpperCase()+s.slice(1);
+const dateFr = d => cap(d.toLocaleDateString('fr-FR',{ weekday:'long', day:'numeric', month:'long' }));
+function tickHome(){
+  const t=nextAlarm(), d=new Date(t), now=new Date();
+  $('today').textContent=dateFr(now); $('timeV').textContent=S.time;
+  $('countdown').textContent=(d.getDate()===now.getDate() ? 'Aujourd’hui' : 'Demain')+', dans '+fmtIn(t-now.getTime());
+  $('rampInfo').textContent=`Aube et radio de ${hm(d)} à ${hm(new Date(t+RAMP_MIN*60000))}`;
+  if((view==='home' || view==='voice' || view==='profile') && mode!=='armed' && skyGoal!==skyTarget()) skyTo(skyTarget(),1600);   // le ciel suit l’heure
+}
+tickHome(); setInterval(tickHome,20000);
+
+/* Un réveil armé ne survit pas à la fermeture de la page : on le dit clairement à la réouverture. */
+(function(){
+  const a=store.get('rr-armed',0); if(!a) return; store.set('rr-armed',0);
+  const t=hm(new Date(a)), late=Date.now()-a;
+  if(late<0) $('banner').textContent=`Ton réveil de ${t} n’est plus actif car la page a été rechargée. Touche « Activer le réveil » pour le relancer.`;
+  else if(late<12*3600e3) $('banner').textContent=`Ton réveil de ${t} n’a pas pu sonner : l’app a été fermée ou mise en veille pendant la nuit.`;
+  else return;
+  $('banner').hidden=false;
+})();
+
+/* =====================================================================
+   ESPÉRANCE DE VIE
+   Base : table de mortalité France 2024 par sexe et par âge (Eurostat, demo_mlifetable),
+   prolongée après 95 ans par un modèle de Kannisto. Elle redonne les espérances de vie
+   officielles à tous les âges (80,2 ans hommes, 85,8 ans femmes à la naissance).
+   Chaque réponse du profil multiplie le risque de décès par un rapport de risque tiré de
+   grandes études de population, exprimé par rapport à la moyenne des Français.
+   ===================================================================== */
+const QX = {M:[0.00475,0.0003,0.00022,0.00016,0.00015,9e-05,0.0001,7e-05,9e-05,8e-05,9e-05,8e-05,0.00011,0.00013,0.00012,0.00018,0.00024,0.00032,0.00046,0.00049,0.00049,0.00067,0.00061,0.00063,0.0006,0.00055,0.00071,0.00071,0.00081,0.00076,0.00077,0.00079,0.00081,0.00083,0.00093,0.001,0.00114,0.00116,0.00126,0.00141,0.00152,0.00152,0.00171,0.00185,0.0021,0.0021,0.00239,0.00261,0.00284,0.003,0.00339,0.00372,0.0041,0.00455,0.00487,0.00542,0.00597,0.00641,0.007,0.00726,0.00806,0.00874,0.00933,0.01073,0.01144,0.01268,0.01342,0.01503,0.0158,0.01701,0.0179,0.01957,0.02078,0.02273,0.02465,0.02597,0.02892,0.0319,0.03418,0.03782,0.04156,0.04717,0.05313,0.05625,0.06766,0.07544,0.08473,0.09389,0.10739,0.1221,0.13843,0.15709,0.17322,0.19588,0.21991,0.23315,0.25494,0.27737,0.30022,0.32326,0.34624,0.36891,0.39104,0.41242,0.43286,0.45223,0.4704,0.48732,0.50294,0.51725,0.53029],
+            F:[0.00392,0.00028,0.00017,9e-05,0.00012,9e-05,8e-05,9e-05,8e-05,5e-05,9e-05,7e-05,6e-05,0.00011,0.00012,0.00014,0.00015,0.00012,0.00021,0.00024,0.00026,0.0002,0.00023,0.00021,0.00019,0.00027,0.00024,0.00024,0.00026,0.00029,0.00029,0.00029,0.00034,0.00037,0.00036,0.00038,0.00049,0.00052,0.00054,0.00064,0.00067,0.00075,0.00091,0.00084,0.00095,0.0011,0.00125,0.00136,0.00134,0.00156,0.00179,0.00197,0.00213,0.00225,0.0024,0.00266,0.00299,0.00342,0.0036,0.00387,0.00422,0.00451,0.00512,0.00547,0.00598,0.00618,0.00675,0.00692,0.00799,0.0086,0.00924,0.00992,0.01095,0.01179,0.0129,0.01387,0.01533,0.01724,0.01999,0.02223,0.02497,0.02863,0.03399,0.03546,0.04408,0.05053,0.05722,0.0663,0.07563,0.08883,0.10218,0.11693,0.13125,0.15046,0.17206,0.1883,0.20999,0.23289,0.25679,0.28145,0.30657,0.33182,0.3569,0.38146,0.40524,0.42796,0.44942,0.46948,0.48802,0.50501,0.52043]};
+const MU = {}; for(const s in QX) MU[s]=QX[s].map(q=>-Math.log(1-Math.min(q,0.999)));
+
+/* Questions : [code, libellé, rapport de risque par rapport à la catégorie de référence]
+   mean = rapport de risque moyen dans la population (aux âges où surviennent les décès) :
+   c’est lui qui fait qu’un profil « moyen » retombe sur la table officielle. */
+const Q = [
+  { id:'smoke', box:'qHabits', label:'Tabac', mean:{M:1.30,F:1.17}, opts:[
+      ['never','Jamais fumé',1], ['q15','Arrêt il y a plus de 15 ans',1.10], ['q5','Arrêt il y a 5 à 15 ans',1.30],
+      ['q0','Arrêt il y a moins de 5 ans',1.60], ['s1','Moins de 10 cigarettes/jour',1.9],
+      ['s2','10 à 19 cigarettes/jour',2.5], ['s3','20 cigarettes/jour ou plus',3.1] ] },
+  { id:'alcohol', box:'qHabits', label:'Alcool', mean:1.03, hint:'Un verre : 25 cl de bière, 10 cl de vin ou 3 cl d’alcool fort.', opts:[
+      ['0','Jamais ou presque',1], ['1','1 à 10 verres/semaine',1], ['2','11 à 20 verres/semaine',1.05],
+      ['3','21 à 35 verres/semaine',1.17], ['4','Plus de 35 verres/semaine',1.55] ] },
+  { id:'activity', box:'qHabits', label:'Activité physique', short:'Activité', mean:0.81, hint:'Marche rapide, vélo, sport. Repère : 7 000 à 10 000 pas par jour équivalent à 2 h 30 à 5 h par semaine.', opts:[
+      ['0','Presque aucune',1], ['1','Moins de 2 h 30 par semaine',0.80],
+      ['2','2 h 30 à 5 h par semaine',0.69], ['3','Plus de 5 h par semaine',0.62] ] },
+  { id:'diet', box:'qHabits', label:'Alimentation', mean:1.0, hint:'Équilibrée : fruits et légumes chaque jour, céréales complètes, peu de charcuterie, de sodas et de plats industriels.', opts:[
+      ['0','Plutôt déséquilibrée',1.13], ['1','Moyenne',1], ['2','Équilibrée',0.87] ] },
+  { id:'sleep', box:'qHabits', label:'Sommeil par nuit', mean:1.03, hint:'Ta moyenne est visible dans l’app Santé.', opts:[
+      ['0','Moins de 6 h',1.12], ['1','6 à 7 h',1.04], ['2','7 à 9 h',1], ['3','Plus de 9 h',1.10] ] },
+  { id:'social', box:'qHabits', label:'Vie sociale', mean:1.02, hint:'Famille, amis, collègues, activités de groupe.', opts:[
+      ['0','Souvent seul ou isolé',1.27], ['1','Quelques proches',1], ['2','Très entouré',0.95] ] },
+  { id:'diabetes', box:'qHealth', label:'Diabète', prev:'diabetes', opts:[ ['0','Non',1], ['1','Oui',1.8] ] },
+  { id:'bp', box:'qHealth', label:'Tension artérielle', short:'Tension', prev:'htn', hint:'« Mal contrôlée » : non traitée, ou encore élevée malgré le traitement.', opts:[
+      ['0','Normale',1], ['1','Élevée mais bien contrôlée',1.12], ['2','Élevée, mal contrôlée',1.5] ] },
+  { id:'cvd', box:'qHealth', label:'Maladie cardiovasculaire', short:'Cœur et artères', prev:'cvd', hint:'Infarctus, AVC, insuffisance cardiaque.', opts:[ ['0','Non',1], ['1','Oui',2.0] ] },
+  { id:'parents', box:'qFamily', label:'Longévité des parents', short:'Parents', mean:0.99, hint:'Décès précoce : un parent mort de maladie avant 65 ans. Si tes parents sont encore jeunes, laisse « Je ne sais pas ».', opts:[
+      ['2','Les deux ont dépassé 85 ans',0.80], ['1','Un seul a dépassé 85 ans',0.90],
+      ['0','Aucun n’a atteint 85 ans',1.03], ['e','Un décès précoce',1.20] ] }
+];
+/* Part de la population concernée selon l’âge (France), pour situer « pas de maladie » par rapport à la moyenne de ton âge. */
+const PREV = {
+  diabetes:[[20,.005],[40,.02],[50,.05],[60,.11],[70,.18],[78,.20],[90,.15]],
+  htn:     [[20,.04],[30,.07],[40,.15],[50,.30],[60,.50],[70,.68],[80,.75]],
+  cvd:     [[30,.003],[40,.01],[50,.03],[60,.07],[70,.13],[80,.22],[90,.30]]
+};
+const PREVK = { diabetes:0.8, htn:0.405, cvd:1.0 };   // sur-risque moyen des personnes concernées
+const DAMP = [1,.9,.8,.7,.6,.5];                       // les facteurs se recoupent : chaque facteur supplémentaire pèse un peu moins
+const RR_MIN=0.40, RR_MAX=12;                          // bornes : les profils extrêmes restent dans ce que montrent les études
+const att = a => a<=70 ? 1 : a>=95 ? 0.6 : 1-0.4*(a-70)/25;   // après 70 ans, les écarts de risque entre personnes se resserrent
+
+function interp(tab,x){
+  if(x<=tab[0][0]) return tab[0][1];
+  for(let i=1;i<tab.length;i++) if(x<=tab[i][0]){ const a=tab[i-1], b=tab[i]; return a[1]+(b[1]-a[1])*(x-a[0])/(b[0]-a[0]); }
+  return tab[tab.length-1][1];
+}
+function bmiHR(b){ b=Math.max(14,Math.min(55,b)); return b<22.5 ? Math.exp(0.0165*(22.5-b)*(22.5-b)) : b<=25 ? 1 : Math.exp(0.055*(b-25)); }
+/* Années restantes en moyenne à partir d’un âge, pour un risque multiplié par exp(ln), et âges-repères de la courbe de survie. */
+function lifeCurve(sex, age, ln, progress){
+  const mu=MU[sex], n=Math.floor(age), f=age-n, qs=[.75,.5,.25], hit=[];
+  let S=1, L=0, t=0, qi=0;
+  for(let a=n; a<130; a++){
+    const span = a===n ? 1-f : 1;
+    const m = mu[Math.min(a,mu.length-1)] * Math.exp(ln*att(a)) * (progress ? Math.pow(0.99,t) : 1);
+    const S2 = S*Math.exp(-m*span);
+    L += (S-S2)/m;
+    while(qi<3 && S2<=qs[qi]){ hit[qi]=t+Math.log(S/qs[qi])/m; qi++; }
+    S=S2; t+=span;
+  }
+  return { mean:L, p75:hit[0], p50:hit[1], p25:hit[2] };
+}
+
+let P = Object.assign({ mode:'model', manual:80, birth:'', sex:'', height:'', weight:'', rhr:'', progress:false }, store.get('rr-profile',{}));
+if(!P.birth && S.birth) P.birth=S.birth;                 // reprise des réglages de la première version
+if(S.expect && !store.get('rr-profile',null)) P.manual=S.expect;
+const saveP = () => store.set('rr-profile', P);
+
+function estimate(at){
+  if(!P.birth) return null;
+  const b=new Date(P.birth+'T00:00:00'); if(isNaN(b)) return null;
+  const age=((at||Date.now())-b.getTime())/864e5/365.2425; if(age<0 || age>119) return null;
+  const manual=Math.max(1,Math.min(130,+P.manual||80));
+  if(P.mode==='manual' || !P.sex) return { manual:true, incomplete:P.mode!=='manual', age, lifeExp:manual, remaining:manual-age };
+  const fs=[]; const add=(id,label,hr,mean)=>fs.push({ id, label, ln:Math.log(hr/mean), wl:0 });
+  const h=+P.height, w=+P.weight; let bmi=null;
+  if(h>=100 && h<=250 && w>=25 && w<=350){ bmi=w/((h/100)*(h/100)); add('bmi','Corpulence (IMC '+fr(bmi,1)+')',bmiHR(bmi),1.16); }
+  for(const q of Q){
+    const o=q.opts.find(o=>o[0]===P[q.id]); if(!o) continue;
+    const mean = q.prev ? 1+interp(PREV[q.prev],age)*PREVK[q.prev] : (typeof q.mean==='object' ? q.mean[P.sex] : q.mean);
+    add(q.id,q.label,o[2],mean);
+  }
+  const r=+P.rhr; if(r>=30 && r<=150) add('rhr','Cœur au repos ('+Math.round(r)+' bpm)',Math.pow(1.09,(Math.max(40,Math.min(110,r))-68)/10),1);
+  for(const sign of [1,-1]) fs.filter(f=>Math.sign(f.ln)===sign).sort((a,b)=>Math.abs(b.ln)-Math.abs(a.ln)).forEach((f,i)=>{ f.wl=f.ln*DAMP[Math.min(i,DAMP.length-1)]; });
+  let total=fs.reduce((s,f)=>s+f.wl,0);
+  const cl=Math.max(Math.log(RR_MIN),Math.min(Math.log(RR_MAX),total));
+  if(total!==0 && cl!==total){ const c=cl/total; fs.forEach(f=>{ f.wl*=c; }); total=cl; }
+  const base=lifeCurve(P.sex,age,0,P.progress), mine=lifeCurve(P.sex,age,total,P.progress);
+  const slope = Math.abs(total)>0.02 ? (mine.mean-base.mean)/total
+              : (lifeCurve(P.sex,age,0.02,P.progress).mean-lifeCurve(P.sex,age,-0.02,P.progress).mean)/0.04;
+  fs.forEach(f=>{ f.years=slope*f.wl; });
+  return { age, sex:P.sex, base:age+base.mean, lifeExp:age+mine.mean, remaining:mine.mean, lo:age+mine.p75, hi:age+mine.p25,
+           rr:Math.exp(total), factors:fs, bmi, missing:Q.length+2-fs.length };
+}
+const daysOf = e => Math.round(e.remaining*365.25);
+
+/* ---------- Écran « Mon profil santé » ---------- */
+let backTo='home';
+const CHEV='<svg class="chev" viewBox="0 0 8 14" width="8" height="14" aria-hidden="true"><path d="M1 1l6 6-6 6" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+/* Une ligne de réglage : le libellé à gauche, la réponse à droite, et la liste native du téléphone posée par-dessus, invisible. */
+function pickRow(box, id, label, hint, options, get, set){
+  const row=document.createElement('label'); row.className='row';
+  row.innerHTML='<span class="k"></span><span class="v"></span>'+CHEV;
+  const k=row.firstChild, v=k.nextSibling, s=document.createElement('select'); s.id=id; s.className='cover';
+  k.textContent=label; if(hint){ const sm=document.createElement('small'); sm.className='h'; sm.textContent=hint; row.appendChild(sm); }
+  options.forEach(o=>{ const e=document.createElement('option'); e.value=o[0]; e.textContent=o[1]; s.appendChild(e); });
+  const paint=()=>{ const o=s.selectedOptions[0], empty=!s.value; v.textContent = empty ? 'À préciser' : (o ? o.textContent : ''); v.classList.toggle('empty',empty); };
+  s.value=get()||''; paint(); s.onchange=()=>{ set(s.value); paint(); };
+  row.appendChild(s); box.appendChild(row); return s;
+}
+Q.forEach(q=>pickRow($(q.box),'q_'+q.id,q.short||q.label,q.hint,[['','Je ne sais pas']].concat(q.opts.map(o=>[o[0],o[1]])),()=>P[q.id],val=>{ P[q.id]=val; saveP(); renderProfile(); }));
+(function(){   // fréquence cardiaque au repos : champ libre, facultatif
+  const row=document.createElement('label'); row.className='row';
+  row.innerHTML='<span class="k">Cœur au repos</span><input type="number" class="num" id="pRhr" inputmode="numeric" placeholder="—"><span class="unit">bpm</span><small class="h">Facultatif. Une montre connectée l’indique dans l’app Santé.</small>';
+  $('qHealth').appendChild(row);
+})();
+const bind=(id,key,num,paint)=>{ const e=$(id); e.value=P[key]===undefined?'':P[key]; if(paint) paint(e);
+  e.oninput=e.onchange=()=>{ P[key]=num?e.value.replace(',','.'):e.value; saveP(); if(paint) paint(e); renderProfile(); }; };
+const paintV=(id,text)=>{ const v=$(id); v.textContent=text||'À préciser'; v.classList.toggle('empty',!text); };
+bind('pBirth','birth',0,e=>{ const d=e.value ? new Date(e.value+'T00:00:00') : null; paintV('pBirthV', d && !isNaN(d) ? d.toLocaleDateString('fr-FR',{ day:'numeric', month:'long', year:'numeric' }) : ''); });
+bind('pSex','sex',0,e=>paintV('pSexV', e.value==='M' ? 'Homme' : e.value==='F' ? 'Femme' : ''));
+bind('pHeight','height',1); bind('pWeight','weight',1); bind('pRhr','rhr',1); bind('pManual','manual',1);
+$('pProgress').checked=!!P.progress; $('pProgress').onchange=e=>{ P.progress=e.target.checked; saveP(); renderProfile(); };
+$('pMode').querySelectorAll('button').forEach(b=>{ b.onclick=()=>{ P.mode=b.dataset.v; saveP(); renderProfile(); }; });
+
+const SOURCES = [
+  'Mortalité par âge et par sexe : Eurostat, table de mortalité France 2024.',
+  'Tabac : Jha et al., New England Journal of Medicine, 2013 ; Thun et al., NEJM, 2013.',
+  'Alcool : Wood et al., The Lancet, 2018 (599 912 buveurs).',
+  'Activité physique : Arem et al., JAMA Internal Medicine, 2015 (661 137 personnes).',
+  'Corpulence : Global BMI Mortality Collaboration, The Lancet, 2016.',
+  'Alimentation : Sofi et al., BMJ, 2008 (régime méditerranéen).',
+  'Sommeil : Cappuccio et al., Sleep, 2010.',
+  'Vie sociale : Holt-Lunstad et al., Perspectives on Psychological Science, 2015.',
+  'Diabète, maladies cardiovasculaires : Emerging Risk Factors Collaboration, NEJM 2011 et JAMA 2015.',
+  'Tension artérielle : Zhou et al., Scientific Reports, 2018.',
+  'Fréquence cardiaque au repos : Zhang et al., CMAJ, 2016.',
+  'Longévité des parents : Dutta et al., Journals of Gerontology A, 2013.'
+];
+function yearsTxt(y){ const a=Math.abs(y); if(a<0.05) return ['≈ 0','zero']; return [(y>0?'+ ':'− ')+fr(a,1)+(a>=1.95?' ans':' an'), y>0?'pos':'neg']; }
+function renderProfile(){
+  const manual=P.mode==='manual';
+  $('pMode').querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.v===P.mode));
+  $('manualWrap').hidden=!manual;
+  document.querySelectorAll('.modelOnly').forEach(e=>{ e.hidden=manual; });
+  const e=estimate(), sum=$('pSum'), hero=$('pHero'), det=$('detail');
+  $('bmiHint').textContent = e && e.bmi ? 'Indice de masse corporelle '+fr(e.bmi,1)+' (repère : 18,5 à 25).' : '';
+  det.innerHTML='';
+  if(!e){ sum.textContent=''; hero.innerHTML='<div class="big">—</div><p class="res-s">Indique ta date de naissance pour voir ton estimation.</p>'; return; }
+  if(e.manual){
+    sum.textContent = e.incomplete ? '' : fr(e.lifeExp)+' ans';
+    hero.innerHTML = e.incomplete ? '<div class="big">—</div><p class="res-s">Indique ton sexe pour lancer le calcul.</p>'
+      : `<div class="big">${fr(e.lifeExp)}<small> ans</small></div><p class="res-s">${e.remaining>0 ? fr(daysOf(e))+' jours devant toi, selon l’âge que tu as fixé.' : 'Tu as dépassé l’âge que tu avais fixé.'}</p>`;
+    return;
+  }
+  sum.textContent=fr(e.lifeExp,1)+' ans';
+  const d=e.lifeExp-e.base, who=e.sex==='M'?'un homme':'une femme';
+  hero.innerHTML=`<div class="big">${fr(e.lifeExp,1)}<small> ans</small></div>`+
+    `<p class="res-s">${fr(daysOf(e))} jours devant toi. En France, la moyenne pour ${who} de ton âge est de ${fr(e.base,1)} ans`+
+    (Math.abs(d)>=0.05 ? ` ; ton profil t’en ${d>0?'donne':'retire'} ${fr(Math.abs(d),1)}.` : '.')+`</p>`;
+  const max=Math.max(0.5,...e.factors.map(f=>Math.abs(f.years)));
+  const rows=e.factors.slice().sort((a,b)=>a.years-b.years).map(f=>{ const [t,c]=yearsTxt(f.years);
+    return `<li class="${c}"><span>${f.label}</span><b>${t}</b><i style="width:${Math.max(1,Math.abs(f.years)/max*100).toFixed(1)}%"></i></li>`; }).join('');
+  det.innerHTML=(rows ? `<h3 class="sec">Ce qui pèse dans ton estimation</h3><ul class="fac">${rows}</ul>` : '')+
+    `<p class="note">Avec ce profil, une personne sur deux vit jusqu’à un âge compris entre ${Math.round(e.lo)} et ${Math.round(e.hi)} ans.`+
+    (e.missing>0 ? ` ${e.missing} réponse${e.missing>1?'s':''} manquante${e.missing>1?'s':''} : elles comptent comme la moyenne.` : '')+`</p>`+
+    `<p class="note">C’est une moyenne statistique pour te motiver, pas une prédiction ni un avis médical. Elle suppose que tes habitudes restent les mêmes. Pour ta santé, parle à ton médecin.</p>`+
+    `<details><summary>Sources</summary><ul>${SOURCES.map(s=>'<li>'+s+'</li>').join('')}</ul></details>`;
+}
+function renderLifeSum(){
+  const e=estimate();
+  $('lifeSum').textContent = !e ? 'À remplir' : (e.manual && e.incomplete) ? 'À compléter' : fr(e.lifeExp,e.manual?0:1)+' ans';
+  $('daysSum').textContent = !e ? '—' : e.remaining>0 ? fr(daysOf(e)) : 'Bonus';
+}
+function openProfile(from){ backTo=from; renderProfile(); show('profile'); }
+$('openProfile').onclick=()=>{ if(mode==='preview') stopPreview(); openProfile('home'); };
+$('mDetail').onclick=()=>openProfile('morning');
+$('pDone').onclick=()=>{ renderLifeSum(); if(backTo==='morning'){ renderMorning(); show('morning'); } else show('home'); };
+renderLifeSum();
+
+/* =====================================================================
+   VOIX DU MATIN
+   Deux possibilités : la voix du téléphone (on choisit la moins synthétique disponible),
+   ou une voix naturelle ElevenLabs générée avec la clé de l’utilisateur.
+   ===================================================================== */
+const UNITS=['zéro','un','deux','trois','quatre','cinq','six','sept','huit','neuf','dix','onze','douze','treize','quatorze','quinze','seize','dix-sept','dix-huit','dix-neuf'];
+const TENS=['','','vingt','trente','quarante','cinquante','soixante','soixante','quatre-vingt','quatre-vingt'];
+function sub100(n){
+  if(n<20) return UNITS[n];
+  const t=Math.floor(n/10), u=n%10;
+  if(t===7 || t===9) return TENS[t]+(t===7 && u===1 ? ' et ' : '-')+UNITS[10+u];
+  if(u===0) return t===8 ? 'quatre-vingts' : TENS[t];
+  if(u===1 && t!==8) return TENS[t]+' et un';
+  return TENS[t]+'-'+UNITS[u];
+}
+function sub1000(n){
+  const h=Math.floor(n/100), r=n%100; let s='';
+  if(h) s = h===1 ? 'cent' : UNITS[h]+' cent'+(r===0?'s':'');
+  if(r) s += (s?' ':'')+sub100(r);
+  return s;
+}
+/* Nombre en toutes lettres : les voix le lisent ainsi sans hésiter (19 101 → « dix-neuf mille cent un »). */
+function numFr(n){
+  n=Math.round(Math.abs(n)); if(n===0) return 'zéro';
+  const m=Math.floor(n/1000), r=n%1000; let s='';
+  if(m) s = m===1 ? 'mille' : sub1000(m).replace(/cents$/,'cent').replace(/quatre-vingts$/,'quatre-vingt')+' mille';
+  if(r) s += (s?' ':'')+sub1000(r);
+  return s;
+}
+function morningText(at){
+  const e=estimate(at), quote=QUOTES[Math.floor((at||Date.now())/864e5)%QUOTES.length]; let days='';
+  if(e && e.remaining>0){ const n=daysOf(e); days=`Il te reste environ ${numFr(n)} ${n>1?'jours':'jour'} à vivre. `; }
+  else if(e) days='Tu as dépassé l’âge que tu t’étais fixé. Chaque jour est un cadeau. ';
+  return `Bonjour. ${days}${quote}`+(S.after!=='none' ? ' C’est l’heure de ta partie d’échecs.' : '');
+}
+
+/* --- Voix du téléphone : on écarte les voix volontairement robotiques ou fantaisie, on classe les autres --- */
+const VOICE_BAD = /\b(eddy|flo|grandma|grandpa|jacques|reed|rocko|sandy|shelley|albert|bahh|bells|boing|bubbles|cellos|wobble|fred|jester|junior|kathy|organ|superstar|ralph|trinoids|whisper|zarvox|bad news|good news|espeak)\b/i;
+const VOICE_GOOD = [/siri/i, /premium|enhanced|natural|neural|online|améliorée|optimisée/i, /google/i, /^thomas\b/i, /^marie\b/i, /^daniel\b/i, /^audrey\b/i, /^aur[ée]lie\b/i, /^am[ée]lie\b/i, /^chantal\b/i];
+const langOf = v => (v.lang||'').replace('_','-');
+function frVoices(){ try{ return speechSynthesis.getVoices().filter(v=>/^fr(a|e)?(-|$)/i.test(langOf(v))); }catch(e){ return []; } }
+function scoreVoice(v){
+  const n=v.name||''; let s=0;
+  if(VOICE_BAD.test(n)) s-=100;
+  for(let i=0;i<VOICE_GOOD.length;i++) if(VOICE_GOOD[i].test(n)){ s+=40-i*3; break; }
+  if(/^fr-FR/i.test(langOf(v))) s+=8; else if(/^fr-(BE|CH)/i.test(langOf(v))) s+=4;
+  return s;
+}
+function rankedVoices(){
+  const seen={}, list=frVoices().filter(v=>{ const k=v.name+'|'+v.lang; if(seen[k]) return false; seen[k]=1; return true; });
+  return list.map(v=>({ v, s:scoreVoice(v) })).sort((a,b)=>b.s-a.s);
+}
+function bestSysVoice(){
+  const r=rankedVoices(); if(!r.length) return null;
+  if(S.sysVoice){ const c=r.find(x=>x.v.name===S.sysVoice); if(c) return c.v; }
+  return r[0].s>-50 ? r[0].v : null;                // s’il ne reste que des voix fantaisie, on laisse le téléphone choisir
+}
+function fillSysVoices(){
+  const sel=$('sysVoice'), r=rankedVoices(), ok=r.filter(x=>x.s>-50), auto=ok.length?ok[0].v.name:'';
+  sel.innerHTML='';
+  const o0=document.createElement('option'); o0.value=''; o0.textContent='Automatique'+(auto?' ('+auto+')':''); sel.appendChild(o0);
+  (ok.length?ok:r).forEach(x=>{ const o=document.createElement('option'); o.value=x.v.name; o.textContent=x.v.name+(/^fr-FR/i.test(langOf(x.v))?'':' · '+langOf(x.v)); sel.appendChild(o); });
+  sel.value = r.some(x=>x.v.name===S.sysVoice) ? S.sysVoice : '';
+  const o=sel.selectedOptions[0]; $('sysVoiceV').textContent = o ? o.textContent : '';
+}
+try{ speechSynthesis.getVoices(); speechSynthesis.addEventListener('voiceschanged',()=>{ fillSysVoices(); renderVoiceSum(); }); }catch(e){}
+
+let sayGen=0, voiceSrc=null, voiceJob=null, pausedForVoice=false;
+/* La voix du téléphone, phrase par phrase pour un rythme plus posé. */
+function sysSpeak(text, done){
+  const gen=sayGen; let ended=false;
+  const fin=()=>{ if(ended) return; ended=true; if(gen===sayGen && done) done(); };
+  try{
+    speechSynthesis.cancel();
+    const v=bestSysVoice(), parts=text.match(/[^.!?]+[.!?]+/g)||[text]; let left=parts.length;
+    parts.forEach(t=>{
+      const u=new SpeechSynthesisUtterance(t.trim()); u.lang=v?langOf(v):'fr-FR'; if(v) u.voice=v; u.rate=0.94; u.pitch=1;
+      u.onend=u.onerror=()=>{ if(--left<=0) fin(); };
+      speechSynthesis.speak(u);
+    });
+    setTimeout(fin,Math.max(9000,text.length*95+4000));   // filet de sécurité si le téléphone ne signale pas la fin de la phrase
+  }catch(e){ fin(); }
+}
+function stopVoice(){
+  sayGen++; try{ speechSynthesis.cancel(); }catch(e){}
+  if(voiceSrc){ try{ voiceSrc.onended=null; voiceSrc.stop(); }catch(e){} voiceSrc=null; }
+  pausedForVoice=false;
+}
+
+/* --- Voix naturelle ElevenLabs --- */
+const EL_API='https://api.elevenlabs.io';
+const elReady = () => S.voiceMode==='el' && !!S.elKey && !!S.elVoice;
+const ggReady = () => S.voiceMode==='gg' && !!S.ggKey;
+const naturalReady = () => S.voiceMode==='free' || elReady() || ggReady();
+const voiceKey = () => S.voiceMode==='free' ? 'free|'+S.freeVoice : S.voiceMode==='gg' ? 'gg|'+S.ggVoice : 'el|'+S.elVoice;
+function naturalSpeech(text, report){ return S.voiceMode==='free' ? freeSpeech(text,report) : (S.voiceMode==='gg' ? ggSpeech(text) : elSpeech(text)).then(decodeAudio); }
+
+/* --- Voix Google (Gemini) : gratuite dans la limite d’un quota, avec une clé créée sur aistudio.google.com/apikey ---
+   Format de l’appel et de la réponse : documentation officielle « Text-to-speech generation », API Interactions. */
+const GG_API='https://generativelanguage.googleapis.com/v1beta/interactions';
+const GG_MODELS=['gemini-3.8-flash-tts','gemini-3.8-flash-lite-tts'];
+const GG_STYLE='calm, warm and unhurried, like a trusted mentor speaking at dawn';
+const GG_VOICES={ Sulafat:'chaleureuse', Achernar:'douce', Vindemiatrix:'délicate', Algieba:'suave', Gacrux:'mûre', Schedar:'posée', Charon:'informative', Iapetus:'claire', Kore:'ferme', Algenib:'rocailleuse', Enceladus:'voilée', Achird:'amicale' };
+if(!GG_VOICES[S.ggVoice]) S.ggVoice='Sulafat';
+async function ggError(r){
+  let e=null; try{ const j=await r.json(); e=(Array.isArray(j) ? j[0] : j).error; }catch(x){}
+  const msg=(e && e.message)||'', why=((e && e.details)||[]).map(d=>d.reason||'').join(' ')+' '+((e && e.status)||'');
+  if(/API_KEY_INVALID|API key not valid/i.test(why+msg)) return Object.assign(new Error('Clé refusée par Google. Vérifie qu’elle est complète.'),{ fatal:true });
+  if(r.status===429 || /RESOURCE_EXHAUSTED|quota/i.test(why+msg)) return new Error('Quota gratuit de Google atteint pour le moment.');
+  if(r.status===403) return Object.assign(new Error('Cette clé n’a pas accès à la voix de Google.'),{ fatal:true });
+  return new Error('Google a répondu une erreur'+(msg ? ' : '+msg : ' ('+r.status+').'));
+}
+/* Renvoie le son (WAV) du texte. Comme pour ElevenLabs, la dernière phrase est gardée sur le téléphone. */
+async function ggSpeech(text){
+  const k='gg|'+S.ggVoice+'|'+text, c=store.get('rr-voicecache',null);
+  if(c && c.k===k){ try{ return b64ToBuf(c.d); }catch(e){} }
+  let last=null;
+  for(const model of GG_MODELS){                       // si le premier modèle est saturé ou indisponible, on essaie le plus léger
+    const r=await fetch(GG_API,{ method:'POST', headers:{ 'x-goog-api-key':S.ggKey, 'content-type':'application/json' },
+      body:JSON.stringify({ model,
+        input:[{ type:'user_input', content:[{ type:'text', text, annotations:[{ type:'speech_metadata', style:GG_STYLE }] }] }],
+        response_format:{ type:'audio' }, generation_config:{ speech_config:[{ voice:S.ggVoice }] } }) });
+    if(!r.ok){ last=await ggError(r); if(last.fatal) throw last; continue; }
+    const j0=await r.json(), j=Array.isArray(j0) ? j0[0] : j0; let data='';
+    for(const s of (j.steps||[])) if(s.type==='model_output') for(const part of (s.content||[])) if(part.type==='audio' && part.data) data=part.data;
+    if(!data && j.output_audio && j.output_audio.data) data=j.output_audio.data;
+    if(!data){ last=new Error('Google n’a renvoyé aucun son.'); continue; }
+    try{ store.set('rr-voicecache',{ k, d:data }); }catch(e){}
+    return b64ToBuf(data);
+  }
+  throw last||new Error('Voix Google indisponible.');
+}
+function bufToB64(buf){ const b=new Uint8Array(buf); let s=''; for(let i=0;i<b.length;i+=0x8000) s+=String.fromCharCode.apply(null,b.subarray(i,i+0x8000)); return btoa(s); }
+function b64ToBuf(s){ const bin=atob(s), b=new Uint8Array(bin.length); for(let i=0;i<bin.length;i++) b[i]=bin.charCodeAt(i); return b.buffer; }
+async function elError(r){
+  let d=null; try{ d=(await r.json()).detail; }catch(e){}
+  const code=(d && (d.status||d.code))||'', msg=(d && (d.message||(typeof d==='string'?d:'')))||'';
+  if(r.status===402 || /quota|credit/i.test(code+msg)) return new Error('Crédits ElevenLabs insuffisants ou plafond de la clé atteint.');
+  if(r.status===401 || r.status===403) return new Error(/permission/i.test(code+msg) ? 'Cette clé n’a pas la permission nécessaire. Autorise la synthèse vocale et la lecture des voix.' : 'Clé refusée par ElevenLabs. Vérifie qu’elle est complète et toujours active.');
+  if(r.status===429) return new Error('ElevenLabs est occupé pour le moment. Réessaie dans un instant.');
+  return new Error('ElevenLabs a répondu une erreur'+(msg?' : '+msg:' ('+r.status+').'));
+}
+async function elVoices(){
+  const r=await fetch(EL_API+'/v2/voices?page_size=100',{ headers:{ 'xi-api-key':S.elKey } });
+  if(!r.ok) throw await elError(r);
+  const isFr=v=>(v.labels && /^fr/i.test(v.labels.language||'')) || (v.verified_languages||[]).some(l=>/^fr/i.test(l.language||''));
+  return ((await r.json()).voices||[]).map(v=>({ id:v.voice_id, name:v.name||v.voice_id, fr:!!isFr(v) })).sort((a,b)=>(b.fr-a.fr)||a.name.localeCompare(b.name));
+}
+/* Renvoie le son (MP3) du texte. Le dernier son généré est gardé sur le téléphone : réécouter le même texte ne coûte rien. */
+async function elSpeech(text){
+  const k=S.elVoice+'|'+text, c=store.get('rr-voicecache',null);
+  if(c && c.k===k){ try{ return b64ToBuf(c.d); }catch(e){} }
+  const r=await fetch(EL_API+'/v1/text-to-speech/'+encodeURIComponent(S.elVoice),{ method:'POST',
+    headers:{ 'xi-api-key':S.elKey, 'content-type':'application/json', 'accept':'audio/mpeg' },
+    body:JSON.stringify({ text, model_id:'eleven_multilingual_v2' }) });
+  if(!r.ok) throw await elError(r);
+  const buf=await r.arrayBuffer();
+  try{ store.set('rr-voicecache',{ k, d:bufToB64(buf) }); }catch(e){}
+  return buf;
+}
+function decodeAudio(buf){ return new Promise((res,rej)=>{ try{ const p=AU.ctx.decodeAudioData(buf.slice(0),res,rej); if(p && p.catch) p.catch(rej); }catch(e){ rej(e); } }); }
+function playBuffer(ab, done){
+  if(voiceSrc){ try{ voiceSrc.onended=null; voiceSrc.stop(); }catch(e){} }
+  const src=AU.ctx.createBufferSource(); src.buffer=ab; src.connect(AU.ctx.destination);
+  src.onended=()=>{ if(voiceSrc===src){ voiceSrc=null; if(done) done(); } };
+  voiceSrc=src; src.start();
+}
+/* Dès que le réveil commence, on prépare la voix : elle sera prête quand tu toucheras « Je suis réveillé ». */
+function prepVoice(text){
+  if(!text || !naturalReady() || !AU.ctx){ voiceJob=null; return; }
+  if(voiceJob && voiceJob.text===text && voiceJob.key===voiceKey() && !voiceJob.failed) return;   // déjà prête, ou en cours
+  const job={ text, key:voiceKey(), failed:false }; job.p=naturalSpeech(text); job.p.catch(()=>{ job.failed=true; });
+  voiceJob=job;
+}
+
+/* --- Voix gratuite : une voix de synthèse neuronale (Piper) qui tourne dans le téléphone ---
+   Aucun compte, aucune clé, et le texte ne quitte pas l’appareil. Trois éléments sont téléchargés une fois
+   puis gardés par le navigateur : le moteur de calcul (onnxruntime), l’analyseur de prononciation (espeak-ng)
+   et la voix elle-même. Voix : projet Piper (rhasspy/piper-voices) ; Siwis sous licence CC-BY 4.0,
+   Pierre et Jessica (UPMC) sous CC-BY-SA 4.0, Tom sous AGPLv3.
+   Le calcul se fait dans un « worker » pour ne pas figer l’écran. Cette fonction en est le code. */
+function freeVoiceWorker(){
+  const ORT='https://cdnjs.cloudflare.com/ajax/libs/onnxruntime-web/1.18.0/';
+  const PP='https://cdn.jsdelivr.net/npm/@diffusionstudio/piper-wasm@1.0.0/build/piper_phonemize';
+  const HF='https://huggingface.co/rhasspy/piper-voices/resolve/main/fr/fr_FR/';
+  const FILES={ siwis:'siwis/medium/fr_FR-siwis-medium', tom:'tom/medium/fr_FR-tom-medium', pierre:'upmc/medium/fr_FR-upmc-medium', jessica:'upmc/medium/fr_FR-upmc-medium' };
+  const SIZES={ siwis:63.2e6, tom:63.5e6, pierre:76.7e6, jessica:76.7e6 };
+  const prog={ job:0, got:0, total:0, last:0 };
+  let libs=null, pp=null, cur=null, curPath='';
+  const post=(m,t)=>self.postMessage(m,t||[]);
+  const tell=()=>{ const n=Date.now(); if(n-prog.last<250 || !prog.total) return; prog.last=n; post({ type:'progress', job:prog.job, pct:Math.min(99,Math.round(100*prog.got/prog.total)) }); };
+  async function shelf(){ try{ return await caches.open('rr-voix-v1'); }catch(e){ return null; } }
+  async function has(url){ const c=await shelf(); if(!c) return false; try{ return !!(await c.match(url)); }catch(e){ return false; } }
+  /* Rend le contenu d’un fichier : depuis la réserve du navigateur s’il y est déjà, sinon en le téléchargeant (et en le rangeant). */
+  async function grab(url){
+    const c=await shelf();
+    if(c){ try{ const hit=await c.match(url); if(hit) return await hit.arrayBuffer(); }catch(e){} }
+    const r=await fetch(url); if(!r.ok) throw new Error('téléchargement refusé ('+r.status+')');
+    let blob;
+    if(r.body && r.body.getReader){ const rd=r.body.getReader(), parts=[];
+      for(;;){ const x=await rd.read(); if(x.done) break; parts.push(x.value); prog.got+=x.value.length; tell(); }
+      blob=new Blob(parts); }
+    else { blob=await r.blob(); prog.got+=blob.size; tell(); }
+    if(c){ try{ await c.put(url,new Response(blob,{ headers:{ 'content-type':'application/octet-stream' } })); }catch(e){} }
+    return await blob.arrayBuffer();
+  }
+  const blobUrl=(buf,type)=>URL.createObjectURL(new Blob([buf],{ type }));
+  async function ensure(voice){
+    const path=FILES[voice]; if(!path) throw new Error('voix inconnue');
+    prog.got=0; prog.total=0; prog.last=0;
+    for(const [u,size] of [[ORT+'ort-wasm-simd.wasm',10.6e6],[PP+'.wasm',0.64e6],[PP+'.data',18.1e6],[HF+path+'.onnx',SIZES[voice]]]) if(!(await has(u))) prog.total+=size;   // ce qu’il reste à télécharger
+    if(!libs){
+      libs=(async()=>{
+        const j1=await grab(ORT+'ort.wasm.min.js'), j2=await grab(PP+'.js');        // les deux programmes sont gardés eux aussi : la voix marche ensuite sans connexion
+        importScripts(blobUrl(j1,'text/javascript'), blobUrl(j2,'text/javascript'));
+        const a=await grab(ORT+'ort-wasm-simd.wasm'), b=await grab(PP+'.wasm'), d=await grab(PP+'.data');
+        ort.env.wasm.numThreads=1;
+        ort.env.wasm.wasmPaths={ 'ort-wasm-simd.wasm':blobUrl(a,'application/wasm'), 'ort-wasm.wasm':ORT+'ort-wasm.wasm' };
+        pp={ wasm:blobUrl(b,'application/wasm'), data:blobUrl(d,'application/octet-stream') };
+      })();
+      libs.catch(()=>{ libs=null; });
+    }
+    await libs;
+    if(curPath!==path){
+      if(cur){ try{ await cur.session.release(); }catch(e){} cur=null; curPath=''; }
+      const cfg=JSON.parse(new TextDecoder().decode(await grab(HF+path+'.onnx.json'))), model=await grab(HF+path+'.onnx');
+      post({ type:'stage', job:prog.job, stage:'load' });
+      cur={ cfg, session:await ort.InferenceSession.create(model,{ executionProviders:['wasm'] }) }; curPath=path;
+    }
+    return cur;
+  }
+  /* Texte → suite de sons numérotés, comme la voix les attend. */
+  function phonemeIds(text, cfg){
+    return new Promise((resolve,reject)=>{
+      const lines=[];
+      createPiperPhonemize({ print:l=>lines.push(l), printErr:()=>{}, locateFile:u=>u.endsWith('.wasm') ? pp.wasm : u.endsWith('.data') ? pp.data : u })
+        .then(mod=>{
+          try{ mod.callMain(['-l',cfg.espeak.voice,'--input',JSON.stringify([{ text }]),'--espeak_data','/espeak-ng-data']); }catch(e){}
+          let ids=[]; for(const l of lines){ try{ const j=JSON.parse(l); if(j && j.phoneme_ids) ids=ids.concat(j.phoneme_ids); }catch(e){} }
+          let max=0; for(const k in cfg.phoneme_id_map) for(const v of cfg.phoneme_id_map[k]) if(v>max) max=v;
+          ids=ids.filter(v=>v<=max);
+          if(ids.length) resolve(ids); else reject(new Error('analyse du texte impossible'));
+        }).catch(reject);
+    });
+  }
+  async function synth(text, v, voice){
+    const cfg=v.cfg, sr=cfg.audio.sample_rate, inf=cfg.inference||{}, parts=text.match(/[^.!?…]+[.!?…]+/g)||[text], chunks=[];
+    const smap=cfg.speaker_id_map||{}, sid = Object.keys(smap).length ? (smap[voice]!=null ? smap[voice] : 0) : null;
+    let n=0;
+    for(const part of parts){                                   // phrase par phrase : meilleur rythme, et une courte pause entre deux
+      const ids=await phonemeIds(part.trim(),cfg);
+      const feeds={
+        input:new ort.Tensor('int64',BigInt64Array.from(ids,x=>BigInt(x)),[1,ids.length]),
+        input_lengths:new ort.Tensor('int64',BigInt64Array.from([BigInt(ids.length)]),[1]),
+        scales:new ort.Tensor('float32',Float32Array.from([inf.noise_scale==null?0.667:inf.noise_scale, inf.length_scale==null?1:inf.length_scale, inf.noise_w==null?0.8:inf.noise_w]),[3])
+      };
+      if(sid!=null) feeds.sid=new ort.Tensor('int64',BigInt64Array.from([BigInt(sid)]),[1]);
+      const out=(await v.session.run(feeds)).output.data, c=Float32Array.from(out);
+      chunks.push(c); n+=c.length;
+    }
+    const gap=Math.round(sr*0.32), pcm=new Float32Array(n+gap*Math.max(0,chunks.length-1)); let o=0;
+    chunks.forEach((c,i)=>{ pcm.set(c,o); o+=c.length+(i<chunks.length-1 ? gap : 0); });
+    return { pcm, sr };
+  }
+  let chain=Promise.resolve();
+  self.onmessage=e=>{
+    const m=e.data; if(!m || m.type!=='synth') return;
+    chain=chain.then(async()=>{
+      prog.job=m.job;
+      try{ const v=await ensure(m.voice); post({ type:'stage', job:m.job, stage:'synth' }); const r=await synth(m.text,v,m.voice); post({ type:'done', job:m.job, pcm:r.pcm, sampleRate:r.sr },[r.pcm.buffer]); }
+      catch(err){ post({ type:'error', job:m.job, message:String((err && err.message)||err) }); }
+    });
+  };
+}
+const FREE_VOICES = { siwis:'Siwis · voix féminine', tom:'Tom · voix masculine', pierre:'Pierre · voix masculine', jessica:'Jessica · voix féminine' };
+if(!FREE_VOICES[S.freeVoice]) S.freeVoice='siwis';
+let fvW=null, fvSeq=0, fvLast={ k:'', buf:null }, fvPending=null; const fvWait={};
+function fvFail(msg){
+  return new Error(/fetch|load failed|network|télécharg|importScripts|NetworkError/i.test(msg||'')
+    ? 'La voix embarquée n’a pas pu se télécharger (connexion coupée, ou aperçu qui bloque les téléchargements).'
+    : 'La voix embarquée n’a pas pu démarrer sur cet appareil.');
+}
+function fvWorker(){
+  if(fvW) return fvW;
+  const w=new Worker(URL.createObjectURL(new Blob(['('+freeVoiceWorker.toString()+')()'],{ type:'text/javascript' })));
+  w.onmessage=e=>{
+    const m=e.data, j=fvWait[m.job]; if(!j) return;
+    if(m.type==='progress'){ if(j.report) j.report('Téléchargement de la voix : '+m.pct+' %'); }
+    else if(m.type==='stage'){ if(j.report) j.report(m.stage==='load' ? 'Mise en place de la voix…' : 'Calcul de la phrase…'); }
+    else if(m.type==='done'){ delete fvWait[m.job]; try{ const b=AU.ctx.createBuffer(1,m.pcm.length,m.sampleRate); b.getChannelData(0).set(m.pcm); j.res(b); }catch(err){ j.rej(fvFail('')); } }
+    else if(m.type==='error'){ delete fvWait[m.job]; j.rej(fvFail(m.message)); }
+  };
+  w.onerror=e=>{ const msg=(e && e.message)||''; for(const k in fvWait){ fvWait[k].rej(fvFail(msg)); delete fvWait[k]; } try{ w.terminate(); }catch(x){} if(fvW===w) fvW=null; };
+  fvW=w; return w;
+}
+/* Rend la phrase en son. La dernière phrase calculée est gardée : la réécouter est immédiat. */
+function freeSpeech(text, report){
+  const k=S.freeVoice+'|'+text;
+  if(fvLast.k===k && fvLast.buf) return Promise.resolve(fvLast.buf);
+  if(fvPending && fvPending.k===k){ if(report && fvWait[fvPending.job]) fvWait[fvPending.job].report=report; return fvPending.p; }
+  const job=++fvSeq;
+  const p=new Promise((res,rej)=>{ fvWait[job]={ res, rej, report }; try{ fvWorker().postMessage({ type:'synth', job, text, voice:S.freeVoice }); }catch(e){ delete fvWait[job]; rej(fvFail('')); } })
+    .then(buf=>{ fvLast={ k, buf }; return buf; });
+  const mine={ k, p, job }; fvPending=mine;
+  const clear=()=>{ if(fvPending===mine) fvPending=null; }; p.then(clear,clear);
+  return p;
+}
+function beginDuck(){
+  if(mode!=='playing') return;
+  if(path==='B' && volLocked){ try{ AU.plain.pause(); pausedForVoice=true; }catch(e){} }   // iPhone en volume fixe : la radio se met en pause le temps de la phrase
+  else { duck=0.2; applyVol(); }
+}
+function endDuck(){
+  duck=1;
+  if(pausedForVoice){ pausedForVoice=false; if(mode==='playing' && path==='B') tryPlay(AU.plain); }
+  if(mode==='playing') applyVol();
+}
+/* Dit le texte avec la voix choisie. À appeler dans un geste (un appui) : c’est ce qui autorise la voix du téléphone.
+   report(message, 'err') sert à l’écran de réglage pour afficher ce qui se passe ; after() est appelée quand la voix a fini ;
+   patient : attendre la voix naturelle aussi longtemps qu’il faut (écran de réglage, premier téléchargement). */
+function say(text, report, after, patient){
+  if(!text) return;
+  stopVoice(); const gen=sayGen; beginDuck();
+  const done=()=>{ if(gen!==sayGen) return; endDuck(); if(report) report(''); if(after) after(); };
+  if(!(naturalReady() && AU.ctx)){ sysSpeak(text,done); return; }
+  try{ const u=new SpeechSynthesisUtterance(' '); u.volume=0; speechSynthesis.speak(u); }catch(e){}   // garde la voix du téléphone disponible en secours
+  let settled=false, timer=0;
+  const ready = voiceJob && voiceJob.text===text && voiceJob.key===voiceKey() && !voiceJob.failed;
+  const job = ready ? voiceJob.p : naturalSpeech(text, report ? m=>{ if(!settled && gen===sayGen) report(m); } : null);
+  voiceJob=null;
+  const fallback=why=>{ if(settled || gen!==sayGen) return; settled=true; clearTimeout(timer); if(report) report(why,'err'); sysSpeak(text,()=>{ endDuck(); if(after) after(); }); };
+  /* Au réveil on n’attend pas : si la voix naturelle n’est pas prête en 9 s, la voix du téléphone prend le relais. */
+  if(!patient) timer=setTimeout(()=>fallback(S.voiceMode==='free' ? 'La voix embarquée n’est pas encore prête : voix du téléphone utilisée.' : 'La voix naturelle met trop de temps à répondre : voix du téléphone utilisée.'),9000);
+  job.then(ab=>{ if(settled || gen!==sayGen) return; settled=true; clearTimeout(timer); if(AU.ctx.state!=='running') AU.ctx.resume().catch(()=>{}); if(report) report(''); playBuffer(ab,done); })
+     .catch(e=>fallback((e && e.message ? e.message : 'Voix naturelle indisponible.')+' Voix du téléphone utilisée.'));
+}
+
+/* --- Écran « Voix du matin » --- */
+function renderVoiceSum(){
+  let t;
+  if(!S.speak) t='Désactivée';
+  else if(S.voiceMode==='free') t='Embarquée · '+FREE_VOICES[S.freeVoice].split(' · ')[0];
+  else if(S.voiceMode==='gg') t = ggReady() ? 'Google · '+S.ggVoice : 'Google · clé à saisir';
+  else if(S.voiceMode==='el') t = elReady() ? 'ElevenLabs'+(S.elVoiceName ? ' · '+S.elVoiceName.split(' - ')[0] : '') : 'ElevenLabs · clé à saisir';
+  else { const v=bestSysVoice(); t='Téléphone'+(v ? ' · '+v.name : ''); }
+  $('voiceSum').textContent=t;
+}
+function paintVoiceRows(){ for(const id of ['sysVoice','freeVoice','ggVoice','elVoice']){ const o=$(id).selectedOptions[0]; $(id+'V').textContent = o ? o.textContent : ''; } }
+function renderVoice(){
+  $('speak').checked=!!S.speak;
+  $('vMode').querySelectorAll('button').forEach(b=>b.classList.toggle('on',b.dataset.v===S.voiceMode));
+  for(const [id,m] of [['vSys','sys'],['vFree','free'],['vGg','gg'],['vEl','el']]) $(id).hidden = S.voiceMode!==m;
+  $('freeVoice').value=S.freeVoice; $('ggVoice').value=S.ggVoice; $('ggKey').value=S.ggKey||'';
+  fillSysVoices(); $('elKey').value=S.elKey||''; $('vTestStatus').textContent=''; paintVoiceRows();
+  if(S.voiceMode==='el' && S.elKey && $('elVoice').options.length<2) loadElVoices();
+}
+let elLoad=0, elLoading=false, elFail='';
+async function loadElVoices(){
+  const sel=$('elVoice'), st=$('elStatus'), gen=++elLoad;
+  if(!S.elKey){ sel.innerHTML='<option value="">Entre ta clé pour voir tes voix</option>'; S.elVoice=''; S.elVoiceName=''; saveS(); renderVoiceSum(); return; }
+  st.className='hint'; st.textContent='Chargement de tes voix…'; elLoading=true; elFail='';
+  try{
+    const vs=await elVoices(); if(gen!==elLoad) return;
+    sel.innerHTML='';
+    if(!vs.length){ sel.innerHTML='<option value="">Aucune voix sur ce compte</option>'; st.textContent=''; S.elVoice=''; S.elVoiceName=''; }
+    else {
+      vs.forEach(v=>{ const o=document.createElement('option'); o.value=v.id; o.dataset.n=v.name; o.textContent=v.name+(v.fr?'':' · autre langue'); sel.appendChild(o); });
+      const cur=vs.find(v=>v.id===S.elVoice)||vs[0]; S.elVoice=cur.id; S.elVoiceName=cur.name; sel.value=cur.id;
+      st.className='hint ok'; st.textContent=vs.length+' voix trouvées. Les voix françaises sont en tête.';
+      $('vTestStatus').textContent='';
+    }
+    saveS();
+  }catch(e){ if(gen!==elLoad) return; elFail=(e && e.message)||'Impossible de joindre ElevenLabs.'; st.className='hint err'; st.textContent=elFail; S.elVoice=''; S.elVoiceName=''; saveS(); sel.innerHTML='<option value="">Aucune voix chargée</option>'; }
+  finally{ if(gen===elLoad) elLoading=false; }
+  renderVoiceSum(); paintVoiceRows();
+}
+$('speak').onchange   = e => { S.speak=e.target.checked; saveS(); renderVoiceSum(); };
+$('vMode').querySelectorAll('button').forEach(b=>{ b.onclick=()=>{ stopVoice(); S.voiceMode=b.dataset.v; saveS(); renderVoice(); renderVoiceSum(); }; });
+$('sysVoice').onchange= e => { S.sysVoice=e.target.value; saveS(); renderVoiceSum(); paintVoiceRows(); };
+for(const k in GG_VOICES){ const o=document.createElement('option'); o.value=k; o.textContent=k+' · '+GG_VOICES[k]; $('ggVoice').appendChild(o); }
+$('ggKey').onchange   = e => { S.ggKey=e.target.value.trim(); saveS(); renderVoiceSum(); $('vTestStatus').textContent=''; };
+$('ggVoice').onchange = e => { stopVoice(); S.ggVoice=e.target.value; saveS(); renderVoiceSum(); paintVoiceRows(); $('vTestStatus').textContent=''; };
+for(const k in FREE_VOICES){ const o=document.createElement('option'); o.value=k; o.textContent=FREE_VOICES[k]; $('freeVoice').appendChild(o); }
+$('freeVoice').onchange= e => { stopVoice(); S.freeVoice=e.target.value; saveS(); renderVoiceSum(); paintVoiceRows(); $('vTestStatus').textContent=''; };
+$('elKey').onchange   = e => { S.elKey=e.target.value.trim(); saveS(); loadElVoices(); };
+$('elVoice').onchange = e => { const o=e.target.selectedOptions[0]; S.elVoice=e.target.value; S.elVoiceName=(o && o.dataset.n)||''; saveS(); renderVoiceSum(); paintVoiceRows(); };
+$('vTest').onclick = () => {
+  const st=$('vTestStatus'), text=morningText();
+  if(S.voiceMode==='gg' && !S.ggKey){ st.className='hint err'; st.textContent='Colle d’abord ta clé Google.'; return; }
+  if(S.voiceMode==='el' && !elReady()){
+    st.className='hint err';
+    st.textContent = !S.elKey ? 'Colle d’abord ta clé ElevenLabs.' : elLoading ? 'Tes voix se chargent, réessaie dans un instant.' : elFail || 'Choisis une voix dans la liste.';
+    return;
+  }
+  initAudio(); st.className='hint'; st.textContent = S.voiceMode==='sys' ? '' : 'Préparation de la voix…';
+  say(text,(msg,cls)=>{ st.className='hint'+(cls?' '+cls:''); st.textContent=msg; },null,true);
+};
+$('openVoice').onclick = () => { if(mode==='preview') stopPreview(); renderVoice(); show('voice'); };
+$('vDone').onclick = () => { stopVoice(); renderVoiceSum(); show('home'); };
+renderVoiceSum();
+
+/* ---------- Matin ---------- */
+function renderMorning(fromAlarm){
+  const now=new Date(), h=now.getHours();
+  $('mHello').textContent=(h<5 ? 'Bonsoir' : h<12 ? 'Bonjour' : h<18 ? 'Bon après-midi' : 'Bonsoir')+' · '+now.toLocaleDateString('fr-FR',{ weekday:'long', day:'numeric', month:'long' });
+  const at=fromAlarm ? snapAt : 0, e=estimate(at), quote=QUOTES[Math.floor((at||Date.now())/864e5)%QUOTES.length], yrs=$('mYears');
+  yrs.innerHTML=''; yrs.hidden=true; $('mLifeL').textContent='';
+  if(!e){
+    $('mDays').textContent='—'; $('mLabel').textContent='Remplis ton profil santé pour voir tes jours restants.';
+  } else if(e.remaining>0){
+    const n=daysOf(e), total=Math.max(1,Math.ceil(e.lifeExp)), lived=Math.min(total-1,Math.floor(e.age));
+    $('mDays').textContent=fr(n); $('mLabel').textContent = n>1 ? 'jours estimés qu’il te reste à vivre' : 'jour estimé qu’il te reste à vivre';
+    let dots=''; for(let i=0;i<total;i++) dots+='<i'+(i<lived ? ' class="l"' : i===lived ? ' class="n"' : '')+'></i>';   // un point par année de vie, une ligne par décennie
+    yrs.innerHTML=dots; yrs.hidden=false;
+    $('mLifeL').textContent=`${lived} ans derrière toi, ${Math.max(1,Math.round(e.lifeExp-e.age))} devant. Un point par année, une ligne par décennie.`;
+  } else {
+    $('mDays').textContent='Bonus'; $('mLabel').textContent=`Tu as dépassé de ${fr(Math.round(-e.remaining*365.25))} jours l’âge que tu avais fixé. Chaque jour est un cadeau.`;
+  }
+  $('mQuote').textContent=quote;
+  $('mDetail').textContent = e && !e.manual ? 'Comment c’est calculé' : 'Affiner avec mon profil santé';
+  $('stopRadio').hidden = mode!=='playing';
+  const chess=S.after!=='none'; $('chessCard').hidden=!chess;
+  if(chess){ const g=$('chessGo'); g.href=CHESS[S.after].u; $('chessT').textContent=CHESS[S.after].label; $('chessS').textContent=CHESS[S.after].sub; g.classList.remove('pulse');
+    $('chessHint').textContent = fromAlarm && S.speak ? 'Ta partie t’attend juste après le message.' : ''; }
+  return S.speak ? morningText(at) : '';
+}
+
+/* ---------- Boutons ---------- */
+const startTest = seconds => { if(!stationOk()) return; if(mode==='preview') stopPreview(); unlock(); ring(seconds); };
+$('arm').onclick      = arm;
+$('test').onclick     = () => startTest(30);
+$('testFull').onclick = () => startTest(RAMP_MIN*60);
+$('cancel').onclick   = disarm;
+$('awake').onclick    = awake;
+$('stopRadio').onclick = () => { silenceAll(false); mode='idle'; letSleep(); $('stopRadio').hidden=true; };
+$('backHome').onclick  = () => { if(mode==='playing'){ silenceAll(false); mode='idle'; letSleep(); } else stopVoice(); if(nightHour()) dayLock=false; tickHome(); renderLifeSum(); renderVoiceSum(); show('home'); skyTo(skyTarget(),1400); };
+$('openDay').onclick   = () => { if(mode==='preview') stopPreview(); renderMorning(); show('morning'); };
+$('chessGo').onclick   = chessLaunched;   // le lien s’ouvre de lui-même juste après
+</script>
+</body>
+</html>
